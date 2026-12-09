@@ -40,7 +40,7 @@ data class HttpRequest(
 
 sealed interface HttpResponse {
     class Body(val source: Source) : HttpResponse
-    /** Fetch the same path from another peer and pass it through, Range and all (SPEC §6.2). */
+    /** Fetch the same path from another peer and pass it through, Range and all. */
     class Proxy(val url: String) : HttpResponse
     class Status(val code: Int, val text: String) : HttpResponse
 }

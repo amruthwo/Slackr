@@ -15,7 +15,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * This install's node identity (SPEC §3.2). The Ed25519 seed is stored encrypted with an AES key that
+ * This install's node identity. The Ed25519 seed is stored encrypted with an AES key that
  * lives in the Android Keystore and never leaves it. If the wrapped seed can't be opened (Keystore reset),
  * a new identity is made: peers just see a new node.
  */

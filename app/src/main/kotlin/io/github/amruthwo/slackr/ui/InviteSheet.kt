@@ -46,7 +46,7 @@ import io.github.amruthwo.slackr.party.Parties
 import kotlinx.coroutines.delay
 
 /**
- * How others join (SPEC §3.4): one code for phones with the app (it carries the Wi-Fi too), and for iPhones
+ * How others join: one code for phones with the app (it carries the Wi-Fi too), and for iPhones
  * and laptops the Wi-Fi code first, then the web code.
  */
 @Composable

@@ -7,7 +7,7 @@ import kotlin.random.Random
 data class DefaultName(val name: String, val emoji: String)
 
 /**
- * Quirky, workplace-safe default names (SPEC §11): "Caffeinated Capybara ☕", "Synergy Llama 🦙".
+ * Quirky, workplace-safe default names: "Caffeinated Capybara ☕", "Synergy Llama 🦙".
  * The emoji comes from the adjective when it has one, else from the animal. Curated: nothing mean.
  */
 object Names {

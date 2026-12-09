@@ -50,3 +50,8 @@ for d in mdpi:24 hdpi:36 xhdpi:48 xxhdpi:72 xxxhdpi:96; do
   magick app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png -trim +repage -resize "$(( ${d##*:} * 22 / 24 ))x$(( ${d##*:} * 22 / 24 ))" \
     -background none -gravity center -extent "${d##*:}x${d##*:}" "app/src/main/res/drawable-${d%%:*}/ic_notification.png"
 done
+
+# The logo in the app's top bars: the art alone, trimmed, transparent background.
+mkdir -p app/src/main/res/drawable-nodpi
+magick -background none -density 300 "$TMP/art.svg" -trim +repage -resize 192x192 -gravity center -extent 192x192 \
+  app/src/main/res/drawable-nodpi/logo.png

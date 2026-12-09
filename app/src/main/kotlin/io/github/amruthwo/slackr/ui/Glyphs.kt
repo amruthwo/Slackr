@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 
 /**
  * The few icons the party screen needs that aren't in material-icons-core (Material Symbols, Apache-2.0).
@@ -28,3 +30,10 @@ object Glyphs {
     val DragHandle = icon("drag", "M20 9H4v2h16V9zM4 15h16v-2H4v2z")
     val Folder = icon("folder", "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z")
 }
+
+/** The four-color logo at the left of the top bar (Home and the party screen). */
+@androidx.compose.runtime.Composable
+fun TopBarLogo() = androidx.compose.foundation.Image(
+    androidx.compose.ui.res.painterResource(io.github.amruthwo.slackr.R.drawable.logo), contentDescription = null,
+    modifier = androidx.compose.ui.Modifier.padding(start = 12.dp, end = 4.dp).size(32.dp),
+)

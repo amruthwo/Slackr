@@ -34,7 +34,7 @@ import kotlin.concurrent.thread
 
 /**
  * Joined a party: one link to the host, which is also the timekeeper. Clock sync pings 10/s at first, then
- * 1/s (SPEC §5.2). Reconnects by itself every 2 s if the link drops. Serves the videos this phone contributes
+ * 1/s. Reconnects by itself every 2 s if the link drops. Serves the videos this phone contributes
  * on its own HTTP port, for the host to pass on.
  */
 class PartyClient(

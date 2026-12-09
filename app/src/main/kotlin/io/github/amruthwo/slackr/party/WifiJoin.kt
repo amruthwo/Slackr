@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Joins a host's hotspot from an invite (SPEC §3.4). Android shows its own "Connect to …?" prompt; once the
+ * Joins a host's hotspot from an invite. Android shows its own "Connect to …?" prompt; once the
  * phone is on that network the app talks over it, and the network is also suggested so the phone can rejoin it
  * by itself next time.
  */

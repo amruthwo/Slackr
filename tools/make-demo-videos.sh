@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes demo videos for tests and screenshots (SPEC §17: demo content only). Each is a slow brand-colored
+# Makes demo videos for tests and screenshots (demo content only). Each is a slow brand-colored
 # gradient with a made-up title, a big running clock (so screenshots of several screens show they're in
 # step) and a short beep on every whole second (so you can hear it). 720p H.264/AAC MP4, plus one MKV that
 # fails the compatibility check.

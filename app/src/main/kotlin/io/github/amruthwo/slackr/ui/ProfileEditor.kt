@@ -61,7 +61,7 @@ fun rememberMyPhoto(photoHash: String?): Bitmap? {
 }
 
 /**
- * Name with 🎲 reroll, emoji, color and an optional photo (SPEC §11). Used as the first-run sheet and
+ * Name with 🎲 reroll, emoji, color and an optional photo. Used as the first-run sheet and
  * from the avatar in the top bar.
  */
 @Composable

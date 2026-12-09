@@ -41,7 +41,7 @@ android {
         versionCode = providers.gradleProperty("slackr.versionCode").get().toInt()
         versionName = providers.gradleProperty("slackr.versionName").get()
         for ((name, hex) in brandColors) resValue("color", "brand_$name", hex)
-        // Invitation links: <slug>://join?… (SPEC §3.4), from the same brand values.
+        // Invitation links: <slug>://join?…, from the same brand values.
         manifestPlaceholders["urlScheme"] = appName.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
     }
 

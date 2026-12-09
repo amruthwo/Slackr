@@ -98,7 +98,7 @@ object LocalMedia {
     }
 
     /**
-     * Reads a video's details and hashes it (SPEC §6.1). Slow for big files (it reads the whole file), so off the
+     * Reads a video's details and hashes it. Slow for big files (it reads the whole file), so off the
      * main thread. The returned item has a placeholder contributor; the host fills in who sent it.
      */
     suspend fun probe(context: Context, uri: Uri): Probed = withContext(Dispatchers.IO) {

@@ -52,7 +52,7 @@ class ScreenshotApp : Application() {
 }
 
 /**
- * Draws the app's screens with demo content (SPEC §17) into build/screenshots, light and dark, phone and
+ * Draws the app's screens with demo content into build/screenshots, light and dark, phone and
  * tablet. For reviewing the UI without a device; nothing is compared.
  *   ./gradlew :app:testFullDebugUnitTest --tests '*Screenshots*'
  */

@@ -145,6 +145,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
 
     Scaffold(topBar = {
         TopAppBar(
+            navigationIcon = { TopBarLogo() },
             title = {
                 Column {
                     FitText(mesh?.name ?: "Watch party", textAlign = TextAlign.Start, style = MaterialTheme.typography.titleLarge)
@@ -349,7 +350,7 @@ private fun fmt(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
-// ------------------------------------------------------------------ stats for nerds (SPEC §5.5)
+// ------------------------------------------------------------------ stats for nerds
 
 @Composable
 internal fun StatsOverlay(party: Party, st: SyncedPlayer.Stats, modifier: Modifier) {

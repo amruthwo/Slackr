@@ -2,7 +2,7 @@
 package io.github.amruthwo.slackr.core
 
 /**
- * Will a video play on everyone's device? (SPEC §6.1, from RTH's Trip Prep.) The safe target is MP4 with
+ * Will a video play on everyone's device? (From RTH's Trip Prep.) The safe target is MP4 with
  * H.264 video and AAC audio at 720p or less, about 2.5 Mbps: every Android phone, iPhone and browser plays it.
  */
 object Compat {

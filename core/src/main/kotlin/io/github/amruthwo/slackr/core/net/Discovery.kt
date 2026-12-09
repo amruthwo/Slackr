@@ -15,7 +15,7 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 
-/** A party announcing itself on a LAN (SPEC §3.1): UDP broadcast on port 47640 every 2 s. */
+/** A party announcing itself on a LAN: UDP broadcast on port 47640 every 2 s. */
 @Serializable
 data class LanBeacon(
     val app: String = Brand.SLUG,

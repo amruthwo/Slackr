@@ -40,6 +40,7 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = { TopBarLogo() },
                 title = { Text(Brand.APP_NAME) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }

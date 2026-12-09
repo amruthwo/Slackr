@@ -1,10 +1,10 @@
 # Design notes
 
-SPEC.md is the design and protocol. This file records decisions made while building it.
+Decisions made while building Slackr, and why.
 
 ## Crypto library (Phase 1)
 
-SPEC §2 allows lazysodium-android and tweetnacl-js. `core` uses **BouncyCastle** (`bcprov`, MIT license)
+The plan allowed lazysodium-android and tweetnacl-js. `core` uses **BouncyCastle** (`bcprov`, MIT license)
 instead, because:
 
 - `core` is plain JVM code that must be unit-tested on the JVM with the same crypto as the phone, and

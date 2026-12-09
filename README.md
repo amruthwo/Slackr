@@ -20,7 +20,7 @@ browser. There's no server, no cloud and no account; nothing leaves the group.
 
 **Status:** early. Watching together works (Phase 2): host a hotspot or use your Wi-Fi, invite by QR code,
 build a shared playlist and watch in sync, on Android and in the browser. Chat, the mesh and moderation come
-next. The plan is in [SPEC.md](SPEC.md) §15.
+next.
 
 ## Features
 

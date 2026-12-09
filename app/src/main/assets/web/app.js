@@ -537,7 +537,7 @@ function renderPeople() {
   }).join('');
 }
 
-// ------------------------------------------------------------------ stats for nerds (SPEC §5.5)
+// ------------------------------------------------------------------ stats for nerds
 function renderStats() {
   const s = state;
   const item = s && s.itemId ? itemById(s.itemId) : null;

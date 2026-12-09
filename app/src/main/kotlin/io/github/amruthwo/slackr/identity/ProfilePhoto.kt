@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** The optional profile photo: cropped square, 128 px, JPEG, addressed by its SHA-256 (SPEC §11). */
+/** The optional profile photo: cropped square, 128 px, JPEG, addressed by its SHA-256. */
 object ProfilePhoto {
     const val SIZE = 128
 

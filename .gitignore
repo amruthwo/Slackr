@@ -13,3 +13,7 @@ __pycache__/
 *.jks
 github-input-needed.md
 keystore/
+
+# Working notes and the plan: kept locally, not in the repo.
+CLAUDE.md
+SPEC.md

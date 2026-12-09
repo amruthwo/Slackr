@@ -3,14 +3,14 @@ package io.github.amruthwo.slackr.core
 
 import kotlinx.serialization.Serializable
 
-/** Profile colors: the four brand colors plus two neutrals (SPEC §11). */
+/** Profile colors: the four brand colors plus two neutrals. */
 @Serializable
 enum class ProfileColor { BLUE, GREEN, RED, YELLOW, SLATE, SAND }
 
 @Serializable
 enum class Role { OWNER, MODERATOR, MEMBER }
 
-/** What other people see of you (SPEC §11). Flooded, signed, as a `profile` message from Phase 2. */
+/** What other people see of you. Flooded, signed, as a `profile` message from Phase 2. */
 @Serializable
 data class Profile(
     val nodeId: String,

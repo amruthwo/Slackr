@@ -7,7 +7,7 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.Base64
 
-/** A watch party's mesh (SPEC §3.3), remembered on the device that made or joined it. */
+/** A watch party's mesh, remembered on the device that made or joined it. */
 @Serializable
 data class Mesh(
     val meshId: String,
@@ -36,7 +36,7 @@ data class Mesh(
 }
 
 /**
- * An invitation (SPEC §3.4): `slackr://join?m=<meshId>&k=<meshKey>&ssid=…&pw=…&h=<host:port>&n=<name>`.
+ * An invitation: `slackr://join?m=<meshId>&k=<meshKey>&ssid=…&pw=…&h=<host:port>&n=<name>`.
  * The browser form is `http://<host>:47642/#m=…&k=…`: the key stays in the fragment, never sent to a server.
  */
 data class Invite(

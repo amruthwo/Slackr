@@ -18,7 +18,7 @@ import io.github.amruthwo.slackr.ThemeMode
 import io.github.amruthwo.slackr.core.Brand
 import io.github.amruthwo.slackr.core.ProfileColor
 
-/** The four icon colors, straight from gradle.properties (SPEC §12, §14). */
+/** The four icon colors, straight from gradle.properties. */
 object BrandColors {
     val Blue = Color(Brand.BLUE)
     val Green = Color(Brand.GREEN)
@@ -29,7 +29,7 @@ object BrandColors {
 }
 
 /**
- * Each brand color has one job (SPEC §12). These are tuned per theme to pass WCAG AA as text on the
+ * Each brand color has one job. These are tuned per theme to pass WCAG AA as text on the
  * background: blue = primary (in the color scheme), green = live/in sync, red = moderator/destructive/errors,
  * yellow = mentions/unread/highlights.
  */
@@ -96,7 +96,7 @@ private val Dark = darkColorScheme(
     surfaceContainerHighest = Color(0xFF303539),
 )
 
-// A notch smaller than Material's defaults: denser, more grown-up on phones (SPEC §12).
+// A notch smaller than Material's defaults: denser, more grown-up on phones.
 private val base = Typography()
 private val SlackrType = Typography(
     displayLarge = base.displayLarge.copy(fontSize = 48.sp, lineHeight = 56.sp),
@@ -133,7 +133,7 @@ fun SlackrTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     }
 }
 
-/** A profile color as an avatar background: softened in light theme (SPEC §12), a little deeper in dark. */
+/** A profile color as an avatar background: softened in light theme, a little deeper in dark. */
 fun ProfileColor.avatarColor(dark: Boolean): Color {
     val c = when (this) {
         ProfileColor.BLUE -> BrandColors.Blue

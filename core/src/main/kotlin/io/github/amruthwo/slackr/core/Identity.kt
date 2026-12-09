@@ -8,7 +8,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * This install's node identity (SPEC §3.2): an Ed25519 key pair. Only the 32-byte [seed] needs storing;
+ * This install's node identity: an Ed25519 key pair. Only the 32-byte [seed] needs storing;
  * the public key and [nodeId] follow from it.
  */
 class NodeKeys private constructor(private val seed: ByteArray) {

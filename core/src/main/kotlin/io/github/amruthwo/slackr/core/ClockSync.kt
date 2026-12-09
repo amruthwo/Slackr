@@ -2,7 +2,7 @@
 package io.github.amruthwo.slackr.core
 
 /**
- * Estimates the offset between this device's monotonic clock and the timekeeper's (SPEC §5.2), NTP style.
+ * Estimates the offset between this device's monotonic clock and the timekeeper's, NTP style.
  *
  * Wi-Fi latency is noisy (power-save on cheap tablets can add 100+ ms), but the delay is
  * mostly one-sided noise added to a stable floor. So we keep a window of samples and trust

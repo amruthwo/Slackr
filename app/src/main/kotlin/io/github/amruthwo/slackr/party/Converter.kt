@@ -32,7 +32,7 @@ import java.io.File
 import kotlin.coroutines.resume
 
 /**
- * "Convert for everyone" (SPEC §6.1, from RTH's Trip Prep): re-encodes a video with the phone's hardware
+ * "Convert for everyone" (from RTH's Trip Prep): re-encodes a video with the phone's hardware
  * encoder to MP4, H.264 + AAC, 720p or smaller (480p when asked), about 2.5 Mbps. The original is never
  * touched; the copy lives in the app's storage and is added to the playlist when it's done. One at a time.
  */

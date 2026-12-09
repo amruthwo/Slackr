@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Wire constants (SPEC §13). Bump [PROTOCOL_VERSION] for any breaking change, including a rebrand. */
+/** Wire constants. Bump [PROTOCOL_VERSION] for any breaking change, including a rebrand. */
 object Ports {
     const val PROTOCOL_VERSION = 1
     /** UDP broadcast beacons on a LAN. */
@@ -17,7 +17,7 @@ object Ports {
 }
 
 /**
- * Messages (SPEC §13.3). One JSON object each, class discriminator `t`. Between Android peers they travel as
+ * Messages. One JSON object each, class discriminator `t`. Between Android peers they travel as
  * length-prefixed frames on [Ports.PEER]; browsers send the same JSON over a WebSocket at `/ws`.
  *
  * Phase 2 is one hop (everyone talks to the host, which is also the sequencer), so messages don't carry the
@@ -56,7 +56,7 @@ data class Welcome(
     val profile: Profile,
     val appVersion: String,
     val mesh: MeshInfo,
-    /** Who keeps time and orders commands (SPEC §5.1). The host, in Phase 2. */
+    /** Who keeps time and orders commands. The host, in Phase 2. */
     val sequencer: String,
     /** The host's own hotspot, so an Android joiner can remember it. Not sent to browsers. */
     val wifi: WifiCredentials? = null,
@@ -87,7 +87,7 @@ data class Pong(
 ) : Msg
 
 /**
- * What should be playing and where (SPEC §5.3). Only the sequencer issues these; nodes never apply one older
+ * What should be playing and where. Only the sequencer issues these; nodes never apply one older
  * than what they have, ordered by (term, epoch).
  */
 @Serializable @SerialName("state")
@@ -124,7 +124,7 @@ data class Ready(val itemId: String, val bufferedMs: Long = 0) : Msg
 @Serializable
 enum class CmdAction { ADD, REMOVE, MOVE, PLAY_NOW, NEXT, PREVIOUS, SEEK, PLAY, PAUSE, SET_LOOP, SHUFFLE_REST }
 
-/** A playback or playlist command, sent to the sequencer, which checks and applies it (SPEC §6.3). */
+/** A playback or playlist command, sent to the sequencer, which checks and applies it. */
 @Serializable @SerialName("cmd")
 data class Cmd(
     val action: CmdAction,
@@ -136,7 +136,7 @@ data class Cmd(
     val item: Item? = null,
 ) : Msg
 
-/** The community playlist (SPEC §6.3). */
+/** The community playlist. */
 @Serializable @SerialName("playlist")
 data class PlaylistState(
     val term: Long = 0,
@@ -151,7 +151,7 @@ data class PlaylistState(
     val current: Item? get() = items.getOrNull(currentIndex)
 }
 
-/** A video in the playlist (SPEC §6.1). Media is addressed by [contentHash], served at `/media/<contentHash>`. */
+/** A video in the playlist. Media is addressed by [contentHash], served at `/media/<contentHash>`. */
 @Serializable
 data class Item(
     val itemId: String,
@@ -180,7 +180,7 @@ data class Contributor(val nodeId: String, val name: String)
 data class ProfileMsg(val profile: Profile) : Msg
 
 /**
- * Who's here, from the host (Phase 2 stand-in for beacons and presence, SPEC §3.2, §11).
+ * Who's here, from the host (Phase 2 stand-in for beacons and presence).
  * Includes each member's latest sync numbers for the People tab and the stats overlay.
  */
 @Serializable @SerialName("roster")
@@ -194,7 +194,7 @@ data class Member(
     val stats: NodeStats? = null,
 )
 
-/** Node → host about every 2 s: its sync numbers (SPEC §5.5). */
+/** Node → host about every 2 s: its sync numbers. */
 @Serializable @SerialName("stats")
 data class NodeStats(
     val syncErrorMs: Double = 0.0,

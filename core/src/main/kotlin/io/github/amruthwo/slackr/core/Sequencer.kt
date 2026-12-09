@@ -4,7 +4,7 @@ package io.github.amruthwo.slackr.core
 import kotlin.random.Random
 
 /**
- * The sequencer (SPEC §5.1, §5.4, §6.3): owns the community playlist and the playback state, applies commands
+ * The sequencer: owns the community playlist and the playback state, applies commands
  * in the order they arrive, and publishes the results. Pure logic: the clock is injected and output goes to
  * [onPlaylist] and [onState], so it runs the same in tests, the mesh simulator and on a phone.
  *

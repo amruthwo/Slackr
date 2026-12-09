@@ -20,7 +20,7 @@ interface Transport {
     fun close()
 }
 
-/** SPEC §13.1: each frame is `u32 length | bytes`, big-endian. Plaintext JSON until Phase 3 seals it. */
+/** Each frame is `u32 length | bytes`, big-endian. Plaintext JSON until Phase 3 seals it. */
 class FrameTransport(private val socket: Socket) : Transport {
     private val input = DataInputStream(socket.getInputStream().buffered())
     private val output = DataOutputStream(socket.getOutputStream().buffered())

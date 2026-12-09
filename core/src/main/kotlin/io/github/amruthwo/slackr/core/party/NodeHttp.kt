@@ -11,7 +11,7 @@ import io.github.amruthwo.slackr.core.net.HttpResponse
 import io.github.amruthwo.slackr.core.net.Source
 import kotlinx.serialization.Serializable
 
-/** The routes every node serves on its HTTP port (SPEC §13.1); the host adds the web client and `/ws`. */
+/** The routes every node serves on its HTTP port; the host adds the web client and `/ws`. */
 internal class NodeHttp(
     private val platform: Platform,
     /** For media this node doesn't have: where to fetch it from, or null. */
