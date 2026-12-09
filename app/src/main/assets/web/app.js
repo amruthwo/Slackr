@@ -8,7 +8,7 @@ const $ = (s) => document.querySelector(s);
 const WEB_VERSION = new URL(document.currentScript.src).searchParams.get('v');
 const video = $('#video');
 const nowNs = () => Math.round(performance.now() * 1e6);
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 // ------------------------------------------------------------------ icons (Material Symbols, Apache-2.0)
 const ICON = {
@@ -137,7 +137,7 @@ const newer = (a, b) => !b || a.term > b.term || (a.term === b.term && a.epoch >
 // ------------------------------------------------------------------ party state
 const clock = new ClockSync();
 const drift = new DriftController();
-let ws = null, link = 'connecting', refusal = null, mesh = null, started = false;
+let ws = null, sealed = null, link = 'connecting', refusal = null, mesh = null, started = false;
 let state = null, playlist = { items: [], currentIndex: -1, loop: false, unavailable: [], version: -1 }, roster = [];
 let loadedPath = null, scheduledAnchor = null, startTimer = null, errEma = null, syncErr = 0, learnAt = null, errSamples = [];
 let loadStuckSince = 0, priming = false, lastPrime = 0, lastErrorRetry = 0, unsupported = null;
@@ -145,16 +145,26 @@ let readySentFor = null, readySentEpoch = -1, lastSeekLatency = null, seekStarte
 let startLatencyMs = Number(store.get('startLatency', 120));
 const errHistory = []; // [performance.now(), syncErr] for the sparkline
 
-function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function send(obj) { if (sealed && ws && ws.readyState === 1) sealed.send(JSON.stringify(obj)); }
+// Media and thumbnails need the mesh's token, worked out from the key in the invite link.
+const MEDIA_TOKEN = SlackrLink.meshKeyBytes(invite.k) ? SlackrLink.mediaToken(invite.k) : '';
+const mediaPath = (hash) => `/media/${hash}?a=${MEDIA_TOKEN}`;
+const thumbPath = (hash) => `/thumb/${hash}?a=${MEDIA_TOKEN}`;
 function cmd(action, args = {}) { send({ t: 'cmd', action, ...args }); }
 const t0 = performance.now();
 let debugLog = false;
 function dlog(text) { if (debugLog) send({ t: 'log', text: `${((performance.now() - t0) / 1000).toFixed(2)}s ${text}` }); }
 
 function connect() {
+  if (!MEDIA_TOKEN) {
+    // Opened without the key (typed the address, or an old link): only the invite QR or link has it.
+    link = 'refused'; refusal = 'Open this page from the party’s invite: scan its QR code, or ask for the link.'; render(); return;
+  }
   ws = new WebSocket(`ws://${location.host}/ws`);
+  sealed = null;
   let pinger = null, reporter = null, seq = 0;
-  ws.onopen = () => {
+  const onOpen = (l) => {
+    sealed = l;
     loadedPath = null;
     fetch('/version', { cache: 'no-store' }).then((r) => r.json()).then((v) => {
       // The host was updated since this page loaded: reload to get the matching client.
@@ -168,9 +178,9 @@ function connect() {
     ping();
     reporter = setInterval(reportStats, 2000);
   };
-  ws.onmessage = (ev) => {
+  const onMessage = (text) => {
     const t3 = nowNs();
-    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    let m; try { m = JSON.parse(text); } catch (e) { return; }
     switch (m.t) {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
       case 'welcome': link = 'connected'; refusal = null; mesh = m.mesh; reportStats(); render(); break;
@@ -185,7 +195,14 @@ function connect() {
       }
     }
   };
+  // The link is sealed with the mesh key before anything else is said (link.js).
+  SlackrLink.initiate(ws, invite.k, {
+    onOpen, onMessage,
+    onFail: (reason) => { link = 'refused'; refusal = reason; render(); },
+    onPlain: (m) => { link = 'refused'; refusal = m.t === 'refuse' ? m.reason : 'The host has an older version of the app. Ask them to update.'; render(); },
+  });
   ws.onclose = () => {
+    sealed = null;
     clearTimeout(pinger); clearInterval(reporter);
     if (link !== 'refused') { link = 'reconnecting'; setTimeout(connect, 2000); }
     render();
@@ -256,7 +273,7 @@ video.addEventListener('seeked', () => { if (seekStartedAt != null) { lastSeekLa
 
 function maybeReady(s) {
   // Tell the sequencer once this item's start is buffered (and again if it starts waiting for us).
-  if (!started || loadedPath !== `/media/${s.contentHash}` || video.readyState < (IS_IOS ? 2 : 3) || video.seeking) return;
+  if (!started || loadedPath !== mediaPath(s.contentHash) || video.readyState < (IS_IOS ? 2 : 3) || video.seeking) return;
   if (readySentFor === s.itemId && !(s.waiting && readySentEpoch !== s.epoch)) return;
   readySentFor = s.itemId; readySentEpoch = s.epoch;
   send({ t: 'ready', itemId: s.itemId, bufferedMs: bufferAheadMs() });
@@ -268,7 +285,7 @@ function tick() {
     if (loadedPath) { video.pause(); video.removeAttribute('src'); video.load(); loadedPath = null; }
     return;
   }
-  const path = `/media/${s.contentHash}`;
+  const path = mediaPath(s.contentHash);
   if (path !== loadedPath) {
     loadedPath = path;
     unsupported = null;
@@ -440,7 +457,7 @@ function renderUpNext() {
       <div class="swipe-bg next">${svg('next')}Play next</div><div class="swipe-bg del">Remove${svg('del')}</div>
       <div class="item ${cur ? 'current' : ''} ${gone ? 'unavailable' : ''}">
         <div class="handle" aria-label="Drag to reorder">${svg('drag')}</div>
-        <div class="thumb" style="background-image:url('/thumb/${esc(it.contentHash)}')"><span class="dur">${fmt(it.durationMs)}</span></div>
+        <div class="thumb" style="background-image:url('${thumbPath(esc(it.contentHash))}')"><span class="dur">${fmt(it.durationMs)}</span></div>
         <div class="item-text"><div class="item-title">${esc(it.title)}</div><div class="item-meta">${meta}</div></div>
       </div></div>`;
   }).join('');

@@ -24,6 +24,7 @@ class PartyTest {
         override fun localMedia(contentHash: String) = files[contentHash]?.let { Source.bytes(it, "video/mp4") }
         override fun webAsset(path: String) = if (path == "index.html") Source.bytes("<title>v{{V}}</title>".toByteArray(), "text/html") else null
         override val build = PeerBuild("test", "0.2.0", 2, "full")
+        override fun log(text: String) = println("[log] $text")
     }
 
     private fun freePort() = ServerSocket(0).use { it.localPort }
@@ -46,8 +47,8 @@ class PartyTest {
 
         val video = ByteArray(300_000) { (it * 31 % 251).toByte() }
         val bobFiles = mapOf("hash-v" to video)
-        fun join(name: String, skewNs: Long, files: Map<String, ByteArray> = emptyMap(), meshId: String? = mesh.meshId) =
-            PartyClient(FakePlatform(skewNs, files), profile(name), "127.0.0.1", hostPorts, NodePorts(freePort(), freePort()), meshId)
+        fun join(name: String, skewNs: Long, files: Map<String, ByteArray> = emptyMap(), meshId: String? = mesh.meshId, meshKey: String = mesh.meshKey) =
+            PartyClient(FakePlatform(skewNs, files), profile(name), "127.0.0.1", hostPorts, NodePorts(freePort(), freePort()), meshId, meshKey)
                 .also { it.start(); toStop += it::stop }
 
         val alice = join("Synergy Llama", skewNs = 7_000_000_000L)  // same name as the host
@@ -80,6 +81,9 @@ class PartyTest {
         assertEquals(206, conn.responseCode)
         assertEquals("bytes 1000-1999/${video.size}", conn.getHeaderField("Content-Range"))
         assertContentEquals(video.copyOfRange(1000, 2000), conn.inputStream.readBytes())
+        // Without the mesh's media token: refused, on the host and on Bob's phone.
+        assertEquals(403, (URL(url.substringBefore('?')).openConnection() as HttpURLConnection).responseCode)
+        assertEquals(403, (URL(bob.mediaUrl("hash-v").substringBefore('?') + "?a=guess").openConnection() as HttpURLConnection).responseCode)
         assertTrue(bob.mediaUrl("hash-v").contains(":${bob.httpPort}/")) // Bob plays his own copy
 
         // Play: waits for everyone, then starts 1.5 s ahead on the host's clock.
@@ -100,10 +104,12 @@ class PartyTest {
         waitFor("bob gone") { host.roster.value.size == 2 }
         waitFor("unavailable") { alice.playlist.value.unavailable == listOf("v") }
 
-        // A joiner with the wrong invitation is refused.
-        val stranger = join("Out-of-Office Otter", 0, meshId = "someone-elses-party")
+        // A joiner with another party's invitation can't finish the handshake, and is told why.
+        val other = Mesh.create("Another party", "x", 0)
+        val stranger = join("Out-of-Office Otter", 0, meshId = other.meshId, meshKey = other.meshKey)
         waitFor("refused") { stranger.status.value == LinkStatus.REFUSED }
-        assertTrue(stranger.problem.value!!.contains("different party"))
+        assertTrue(stranger.problem.value!!.contains("another party"))
+        assertEquals(2, host.roster.value.size)
 
         // The web page is served with its version stamped in.
         val page = URL("http://127.0.0.1:${hostPorts.http}/").readText()

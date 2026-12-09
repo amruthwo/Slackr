@@ -51,5 +51,7 @@ from what both sides have: X25519, XSalsa20-Poly1305 for frames, and HMAC/HKDF o
 - **Hotspot name:** Android requires Wi-Fi Direct group names to start with `DIRECT-xy-`, so the spec's
   `Slackr-<word>` is `DIRECT-sl-Slackr-<Word>`, with a three-word passphrase. A hotspot party keeps the same
   name and passphrase for its lifetime.
-- **Security, for now:** in Phase 2 anyone on the same network who knows the address can join, and media isn't
-  authenticated. The mesh key travels in invites already; Phase 3 uses it to seal every link.
+- **Security:** every link is sealed with the party key from the invite, and media needs a token made from it.
+  See [SECURITY.md](SECURITY.md). Joining from the nearby list works only for parties this phone has been to.
+- **Sealing the host's sender:** each joiner's sender thread takes the next message, *then* looks up the link,
+  because the link switches from raw to sealed after the handshake while the thread is already waiting.

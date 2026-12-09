@@ -101,7 +101,9 @@ object Parties {
 
     private fun connect(context: Context, invite: Invite) {
         val host = invite.hostAddress ?: HOTSPOT_HOST
-        val client = PartyClient(AndroidPlatform(context), Me.profile.value, host, meshId = invite.meshId.ifBlank { null },
+        // Remember the key, so this party can be rejoined from the nearby list later without the QR code.
+        if (invite.meshId.isNotBlank()) saveMesh(Mesh(invite.meshId, invite.name ?: "", invite.meshKey, System.currentTimeMillis(), ""))
+        val client = PartyClient(AndroidPlatform(context), Me.profile.value, host, meshId = invite.meshId.ifBlank { null }, meshKey = invite.meshKey,
             onWifi = { /* Phase 2: the invite already carried it, and Android remembers the suggestion. */ })
         client.start()
         begin(context, client)
@@ -197,10 +199,16 @@ object Parties {
             .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
     }.getOrNull()
 
+    private fun savedMeshes(): List<Mesh> =
+        runCatching { Wire.json.decodeFromString(ListSerializer(Mesh.serializer()), Prefs.meshesJson!!) }.getOrDefault(emptyList())
+
     private fun saveMesh(m: Mesh) {
-        val list = runCatching { Wire.json.decodeFromString(ListSerializer(Mesh.serializer()), Prefs.meshesJson!!) }.getOrDefault(emptyList())
-        Prefs.meshesJson = Wire.json.encodeToString(ListSerializer(Mesh.serializer()), (listOf(m) + list).take(10))
+        val list = savedMeshes().filter { it.meshId != m.meshId }
+        Prefs.meshesJson = Wire.json.encodeToString(ListSerializer(Mesh.serializer()), (listOf(m) + list).take(20))
     }
+
+    /** The key of a party this phone made or joined before, so it can rejoin from the nearby list. */
+    fun knownKey(meshId: String): String? = savedMeshes().firstOrNull { it.meshId == meshId }?.meshKey
 
     /** A suggested party name, like "Friday Films". */
     fun suggestName(): String = Names.random().name

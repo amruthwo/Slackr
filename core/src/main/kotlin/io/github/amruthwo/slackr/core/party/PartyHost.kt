@@ -31,6 +31,8 @@ import io.github.amruthwo.slackr.core.net.FrameTransport
 import io.github.amruthwo.slackr.core.net.HttpServer
 import io.github.amruthwo.slackr.core.net.LanBeacon
 import io.github.amruthwo.slackr.core.net.Transport
+import io.github.amruthwo.slackr.core.crypto.Link
+import io.github.amruthwo.slackr.core.crypto.NotAHandshake
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.net.InetSocketAddress
@@ -72,6 +74,7 @@ class PartyHost(
     override val hostAddress = "127.0.0.1"
     override val httpPort get() = http.boundPort
 
+    private val mediaToken = Link.mediaToken(meshValue.meshKey)
     private val sequencer = Sequencer(platform::nowNs)
     private val sessions = ConcurrentHashMap<String, Session>()
     @Volatile private var myStats: NodeStats? = null
@@ -80,7 +83,7 @@ class PartyHost(
 
     private val http = HttpServer(
         ports.http,
-        resolve = NodeHttp(platform, ::upstreamFor, serveWeb = true)::resolve,
+        resolve = NodeHttp(platform, ::upstreamFor, serveWeb = true, mediaToken = mediaToken)::resolve,
         onWebSocket = { Session(it, web = true).run() },
         log = platform::log,
     )
@@ -139,7 +142,7 @@ class PartyHost(
 
     override fun meshNow(): Long = platform.nowNs()
     override fun clockInfo() = ClockInfo(ready = true, offsetNs = 0, bestRttNs = 0, samples = 0)
-    override fun mediaUrl(contentHash: String) = "http://127.0.0.1:${http.boundPort}/media/$contentHash"
+    override fun mediaUrl(contentHash: String) = "http://127.0.0.1:${http.boundPort}/media/$contentHash?a=$mediaToken"
 
     override fun command(cmd: Cmd) {
         sequencer.command(_me.value.nodeId, sanitize(_me.value, cmd))
@@ -201,7 +204,9 @@ class PartyHost(
         }
     }
 
-    private inner class Session(private val transport: Transport, val web: Boolean) {
+    private inner class Session(private val raw: Transport, val web: Boolean) {
+        // Every link is sealed with the mesh key; run() replaces this with the sealed link after the handshake.
+        @Volatile private var transport: Transport = raw
         @Volatile var profile: Profile? = null
         @Volatile var stats: NodeStats? = null
         var httpPort = Ports.HTTP
@@ -212,7 +217,8 @@ class PartyHost(
         // One sender thread per joiner: callers never touch the network, and one slow phone can't hold up the rest.
         private val sender = thread(name = "peer-send", isDaemon = true) {
             try {
-                while (!closed) transport.send(outbox.take())
+                // Take first, then look up the link: it changes from raw to sealed while this waits.
+                while (!closed) { val text = outbox.take(); transport.send(text) }
             } catch (e: InterruptedException) {
                 // closing
             } catch (e: Exception) {
@@ -226,12 +232,19 @@ class PartyHost(
         fun close() {
             closed = true
             sender.interrupt()
-            transport.close()
+            raw.close()
         }
 
         fun run() {
             var id: String? = null
             try {
+                transport = try {
+                    Link.respond(raw, meshValue.meshKey)
+                } catch (e: NotAHandshake) {
+                    // An app from before links were sealed: tell it why, in words it can read.
+                    runCatching { raw.send(Wire.encode(Refuse("This party needs a newer version of the app. Update to join."))) }
+                    throw e
+                }
                 while (!stopped) {
                     val text = transport.receive() ?: break
                     val recvNs = platform.nowNs()
@@ -263,7 +276,7 @@ class PartyHost(
                     }
                 }
             } catch (e: Exception) {
-                platform.log("${profile?.name ?: address} dropped: $e")
+                if (e !is NotAHandshake) platform.log("${profile?.name ?: address} dropped: $e")
             } finally {
                 close()
                 val nodeId = id

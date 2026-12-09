@@ -121,9 +121,12 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
                 TileCard("On this Wi-Fi") {
                     nearby.forEach { f ->
                         val b = f.beacon
+                        // Parties are sealed with a key only the invite carries: rejoin one you've been to, else scan.
+                        val key = remember(b.meshId) { Parties.knownKey(b.meshId) }
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                join(Invite(b.meshId, meshKey = "-", name = b.name, host = "${f.address}:${b.peerPort}"))
+                                if (key != null) join(Invite(b.meshId, meshKey = key, name = b.name, host = "${f.address}:${b.peerPort}"))
+                                else hint = "To join ${b.name}, scan its invite QR code on ${b.hostName}'s phone. That keeps strangers on the same Wi-Fi out."
                             }.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -133,22 +136,23 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
                                 Text("${b.hostName} · ${b.people} ${if (b.people == 1) "person" else "people"}",
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text("Join", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                            Text(if (key != null) "Rejoin" else "Scan its QR", color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
                 }
             }
 
-            TileCard("Or type the host's address") {
+            TileCard("Or paste an invite link") {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(typed, { typed = it.trim() }, placeholder = { Text("192.168.1.20") }, singleLine = true,
+                    OutlinedTextField(typed, { typed = it.trim() }, placeholder = { Text("${io.github.amruthwo.slackr.core.Brand.URL_SCHEME}://join?…") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.weight(1f))
                     OutlinedButton(
-                        onClick = { Invite.parse(typed)?.let(::join) ?: join(Invite("", "-", host = typed)) },
+                        onClick = { Invite.parse(typed)?.let(::join) ?: run { hint = "That isn't an invite link. Ask the host to share one from their invite screen." } },
                         enabled = typed.isNotBlank(), shapes = ButtonDefaults.shapes(), modifier = Modifier.height(48.dp),
                     ) { FitText("Join") }
                 }
-                Text("It's on the host's invite screen. Anyone on the same Wi-Fi can join this way.",
+                Text("The host can send one with \"Share the link\" on their invite screen.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

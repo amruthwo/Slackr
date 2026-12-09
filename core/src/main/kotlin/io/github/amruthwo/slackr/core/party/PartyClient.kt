@@ -25,6 +25,9 @@ import io.github.amruthwo.slackr.core.Wire
 import io.github.amruthwo.slackr.core.net.FrameTransport
 import io.github.amruthwo.slackr.core.net.HttpServer
 import io.github.amruthwo.slackr.core.net.Transport
+import io.github.amruthwo.slackr.core.crypto.Link
+import io.github.amruthwo.slackr.core.crypto.LinkRefused
+import io.github.amruthwo.slackr.core.crypto.NotAHandshake
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.net.InetSocketAddress
@@ -44,6 +47,8 @@ class PartyClient(
     private val hostPorts: NodePorts = NodePorts(),
     private val myPorts: NodePorts = NodePorts(),
     private val meshId: String? = null,
+    /** From the invitation: the link is sealed with it, and media URLs carry a token made from it. */
+    private val meshKey: String,
     /** The host shared its hotspot: remember it. */
     private val onWifi: (WifiCredentials) -> Unit = {},
     /**
@@ -70,6 +75,7 @@ class PartyClient(
     override val problem: StateFlow<String?> = _problem
     override val httpPort get() = http.boundPort
 
+    private val mediaToken = Link.mediaToken(meshKey)
     private val clock = ClockSync()
     @Volatile private var transport: Transport? = null
     @Volatile private var stopped = false
@@ -78,7 +84,7 @@ class PartyClient(
 
     private val http = HttpServer(
         myPorts.http,
-        resolve = NodeHttp(platform, upstream = { null }, serveWeb = false)::resolve,
+        resolve = NodeHttp(platform, upstream = { null }, serveWeb = false, mediaToken = mediaToken)::resolve,
         onWebSocket = { it.close() },
         log = platform::log,
     )
@@ -101,8 +107,8 @@ class PartyClient(
     override fun clockInfo() = ClockInfo(clock.isReady, clock.offsetNs, clock.bestRttNs, clock.sampleCount)
 
     override fun mediaUrl(contentHash: String): String =
-        if (platform.localMedia(contentHash) != null) "http://127.0.0.1:${http.boundPort}/media/$contentHash"
-        else "http://$hostAddress:${hostPorts.http}/media/$contentHash"
+        if (platform.localMedia(contentHash) != null) "http://127.0.0.1:${http.boundPort}/media/$contentHash?a=$mediaToken"
+        else "http://$hostAddress:${hostPorts.http}/media/$contentHash?a=$mediaToken"
 
     override fun command(cmd: Cmd) = send(cmd)
     override fun ready(itemId: String) = send(Ready(itemId))
@@ -126,7 +132,20 @@ class PartyClient(
                 val socket = connect(InetSocketAddress(hostAddress, hostPorts.peer), 4_000)
                 socket.tcpNoDelay = true
                 socket.soTimeout = 15_000
-                val t = FrameTransport(socket)
+                val t = try {
+                    Link.initiate(FrameTransport(socket), meshKey)
+                } catch (e: LinkRefused) {
+                    socket.close()
+                    if (e.message == Link.WRONG_PARTY) { _problem.value = e.message; _status.value = LinkStatus.REFUSED; return }
+                    throw e
+                } catch (e: NotAHandshake) {
+                    // An older host answering in the clear: show its refusal if it sent one.
+                    socket.close()
+                    _problem.value = (runCatching { Wire.decode(e.text) }.getOrNull() as? Refuse)?.reason
+                        ?: "The party's host has an older version of the app. Ask them to update."
+                    _status.value = LinkStatus.REFUSED
+                    return
+                }
                 transport = t
                 clock.reset()
                 lastState = null

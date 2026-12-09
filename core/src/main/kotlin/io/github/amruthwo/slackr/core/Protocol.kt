@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 /** Wire constants. Bump [PROTOCOL_VERSION] for any breaking change, including a rebrand. */
 object Ports {
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
     /** UDP broadcast beacons on a LAN. */
     const val BEACON = 47640
     /** TCP links between peers. */

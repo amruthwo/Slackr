@@ -17,6 +17,8 @@ internal class NodeHttp(
     /** For media this node doesn't have: where to fetch it from, or null. */
     private val upstream: (contentHash: String) -> String?,
     private val serveWeb: Boolean,
+    /** Media and thumbnails need `?a=<token>`, which only mesh members can work out. */
+    private val mediaToken: String,
 ) {
     @Serializable
     private data class NameSuggestion(val name: String, val emoji: String, val emojiChoices: List<String>, val colors: List<String>)
@@ -27,19 +29,22 @@ internal class NodeHttp(
         "json" to "application/json", "webp" to "image/webp",
     )
 
+    private fun withToken(url: String) = "$url?a=$mediaToken"
+
     fun resolve(req: HttpRequest): HttpResponse {
         val path = req.path
         val notFound = HttpResponse.Status(404, "Not Found")
+        if ((path.startsWith("/media/") || path.startsWith("/thumb/")) && req.query["a"] != mediaToken) return HttpResponse.Status(403, "Forbidden")
         when {
             path.startsWith("/media/") -> {
                 val hash = path.removePrefix("/media/")
                 platform.localMedia(hash)?.let { return HttpResponse.Body(it) }
-                return upstream(hash)?.let { HttpResponse.Proxy(it) } ?: notFound
+                return upstream(hash)?.let { HttpResponse.Proxy(withToken(it)) } ?: notFound
             }
             path.startsWith("/thumb/") -> {
                 val hash = path.removePrefix("/thumb/")
                 platform.thumbnail(hash)?.let { return HttpResponse.Body(it) }
-                return upstream(hash)?.let { HttpResponse.Proxy(it.replace("/media/", "/thumb/")) } ?: notFound
+                return upstream(hash)?.let { HttpResponse.Proxy(withToken(it.replace("/media/", "/thumb/"))) } ?: notFound
             }
             path == "/version" -> return HttpResponse.Body(
                 Source.bytes(Wire.json.encodeToString(PeerBuild.serializer(), platform.build).toByteArray(), "application/json")

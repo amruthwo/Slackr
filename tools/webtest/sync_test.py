@@ -54,10 +54,10 @@ try:
               f"laptop {statistics.median(abs(x) for x in errs['laptop']):.1f} ms")
 
     # Screens: stats overlay, Up next, People, laptop side by side.
-    phone.js("document.querySelector('#stats-btn').click()")
+    phone.js("setStats(true)")
     time.sleep(1.2)
     phone.screenshot(f"{out}/3-phone-stats.png")
-    phone.js("document.querySelector('#stats-btn').click()")
+    phone.js("setStats(true)")
     phone.js("document.querySelector('.tab[data-tab=people]').click()")
     time.sleep(0.3)
     phone.screenshot(f"{out}/4-phone-people.png")

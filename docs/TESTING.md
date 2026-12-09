@@ -52,3 +52,17 @@ Compatibility and conversion
 
 Updates
 - [ ] A phone with an older build sees the host offer its newer build ("Update from nearby phone").
+
+## Phase 3: sealed links
+
+Automated: `LinkTest` (handshake, tampering, replay, wrong key, and byte-for-byte vectors from tweetnacl-js), and
+`PartyTest` (a stranger with another party's invite is refused; media without the token gets 403). In headless
+Chromium against the demo host: two browsers sync over sealed links; a page opened without the key or with
+another key says so.
+
+On devices
+- [ ] Join by QR from a second Android phone; play, seek, add a video from the joiner.
+- [ ] iPhone joins from the web QR and plays.
+- [ ] The nearby list says "Scan its QR" for a new party and "Rejoin" for one this phone has joined before.
+- [ ] Typing the host's address into a browser (no `#…&k=` part) shows "Open this page from the party's invite".
+- [ ] A phone with the previous build is told the party needs a newer version.

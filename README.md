@@ -52,7 +52,8 @@ next.
 
 **⬇️ Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 
-**🔒 Privacy**: no analytics, no crash reporting, no cloud backups. Links between phones are encrypted.
+**🔒 Privacy**: no analytics, no crash reporting, no cloud backups. Every link between phones and browsers is
+encrypted with the party's key, which only the invite carries; see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Install
 
