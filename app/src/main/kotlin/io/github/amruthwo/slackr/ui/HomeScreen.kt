@@ -74,10 +74,11 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
                 Button(onClick = onStart, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
                     FitText("Start a watch party")
                 }
-                OutlinedButton(onClick = onStart, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
+                OutlinedButton(onClick = onJoin, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
                     FitText("Join one")
                 }
             }
+            YourRooms(profile, Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 24.dp))
         }
     }
 }

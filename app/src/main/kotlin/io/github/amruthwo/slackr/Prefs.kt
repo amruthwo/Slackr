@@ -19,6 +19,7 @@ object Prefs {
         _themeMode.value = sp.getString("themeMode", null)
             ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
         _showStats.value = sp.getBoolean("showStats", false)
+        _showBursts.value = sp.getBoolean("showBursts", true)
     }
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -27,6 +28,11 @@ object Prefs {
         sp.edit { putString("themeMode", mode.name) }
         _themeMode.value = mode
     }
+
+    /** The welcome tour has been seen (or skipped). */
+    var tourSeen: Boolean
+        get() = sp.getBoolean("tourSeen", false)
+        set(v) = sp.edit { putBoolean("tourSeen", v) }
 
     /** The first-run profile sheet has been saved. */
     var profileSetUp: Boolean
@@ -65,6 +71,14 @@ object Prefs {
     fun setShowStats(on: Boolean) {
         sp.edit { putBoolean("showStats", on) }
         _showStats.value = on
+    }
+
+    /** Float everyone's live reactions over the video. */
+    private val _showBursts = MutableStateFlow(true)
+    val showBursts: StateFlow<Boolean> = _showBursts
+    fun setShowBursts(on: Boolean) {
+        sp.edit { putBoolean("showBursts", on) }
+        _showBursts.value = on
     }
 
     /** The parties this phone made, as JSON (each keeps its hotspot name and passphrase). */

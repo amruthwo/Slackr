@@ -19,6 +19,10 @@ data class Mesh(
     val ownerNodeId: String,
     /** This device's own hotspot for this mesh, kept so joiners' phones remember it. */
     val wifi: WifiCredentials? = null,
+    /** For a party joined (not made) here: the host's address from the invite, to rejoin later. */
+    val host: String? = null,
+    /** Wall-clock ms, last time this phone was in it. */
+    val lastUsed: Long = 0,
 ) {
     val info get() = MeshInfo(meshId, name)
 

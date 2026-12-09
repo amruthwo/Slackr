@@ -51,8 +51,13 @@ fun AppRoot() {
     val context = LocalContext.current
     var starting by rememberSaveable { mutableStateOf(false) }
 
+    var touring by rememberSaveable { mutableStateOf(Prefs.profileSetUp && !Prefs.tourSeen) }
     if (!setUp) {
-        WelcomeScreen(profile, onDone = { setUp = true })
+        WelcomeScreen(profile, onDone = { setUp = true; if (!Prefs.tourSeen) touring = true })
+        return
+    }
+    if (touring) {
+        Tour(welcomeTour, onDone = { Prefs.tourSeen = true; touring = false })
         return
     }
 
@@ -65,7 +70,7 @@ fun AppRoot() {
         // In a party, Back leaves the app (the party keeps going in the background); Leave is in the top bar.
         if (screen == Screen.SETTINGS) {
             BackHandler { screen = Screen.HOME }
-            SettingsScreen(profile, onBack = { screen = Screen.HOME }, onEditProfile = { editingProfile = true })
+            SettingsScreen(profile, onBack = { screen = Screen.HOME }, onEditProfile = { editingProfile = true }, onTour = { touring = true })
         } else {
             PartyScreen(p, onLeft = { screen = Screen.HOME }, onSettings = { screen = Screen.SETTINGS })
         }
@@ -75,7 +80,7 @@ fun AppRoot() {
             when (s) {
                 Screen.HOME -> HomeScreen(profile, onProfile = { editingProfile = true }, onSettings = { screen = Screen.SETTINGS },
                     onStart = { starting = true }, onJoin = { screen = Screen.JOIN })
-                Screen.SETTINGS -> SettingsScreen(profile, onBack = { screen = Screen.HOME }, onEditProfile = { editingProfile = true })
+                Screen.SETTINGS -> SettingsScreen(profile, onBack = { screen = Screen.HOME }, onEditProfile = { editingProfile = true }, onTour = { touring = true })
                 Screen.JOIN -> JoinScreen(onBack = { screen = Screen.HOME }, onJoined = { screen = Screen.HOME })
             }
         }

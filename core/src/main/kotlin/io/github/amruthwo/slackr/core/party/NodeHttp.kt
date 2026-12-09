@@ -2,6 +2,8 @@
 package io.github.amruthwo.slackr.core.party
 
 import io.github.amruthwo.slackr.core.Names
+import io.github.amruthwo.slackr.core.ChatImage
+import io.github.amruthwo.slackr.core.ImageStore
 import io.github.amruthwo.slackr.core.PeerBuild
 import io.github.amruthwo.slackr.core.ProfileColor
 import io.github.amruthwo.slackr.core.Wire
@@ -19,6 +21,8 @@ internal class NodeHttp(
     private val serveWeb: Boolean,
     /** Media and thumbnails need `?a=<token>`, which only mesh members can work out. */
     private val mediaToken: String,
+    /** The host's chat pictures: accepts uploads at `/upload` and serves `/img/<hash>`. Null on other nodes. */
+    private val images: ImageStore? = null,
 ) {
     @Serializable
     private data class NameSuggestion(val name: String, val emoji: String, val emojiChoices: List<String>, val colors: List<String>)
@@ -34,7 +38,17 @@ internal class NodeHttp(
     fun resolve(req: HttpRequest): HttpResponse {
         val path = req.path
         val notFound = HttpResponse.Status(404, "Not Found")
-        if ((path.startsWith("/media/") || path.startsWith("/thumb/")) && req.query["a"] != mediaToken) return HttpResponse.Status(403, "Forbidden")
+        val needsToken = path.startsWith("/media/") || path.startsWith("/thumb/") || path.startsWith("/img/") || path == "/upload"
+        if (needsToken && req.query["a"] != mediaToken) return HttpResponse.Status(403, "Forbidden")
+        if (req.method == "POST") {
+            if (path != "/upload" || images == null) return HttpResponse.Status(405, "Method Not Allowed")
+            val info = images.put(req.body ?: ByteArray(0)) ?: return HttpResponse.Status(415, "Not a picture")
+            return HttpResponse.Body(Source.bytes(Wire.json.encodeToString(ChatImage.serializer(), info).toByteArray(), "application/json"))
+        }
+        if (path.startsWith("/img/") && images != null) {
+            val (info, bytes) = images.get(path.removePrefix("/img/")) ?: return notFound
+            return HttpResponse.Body(Source.bytes(bytes, info.type, CachePolicy.LONG))
+        }
         when {
             path.startsWith("/media/") -> {
                 val hash = path.removePrefix("/media/")

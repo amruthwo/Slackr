@@ -40,19 +40,39 @@
           <button id="play-btn" class="ctl play" aria-label="Play"></button>
           <button id="next-btn" class="ctl" aria-label="Next"></button>
           <span id="pos">0:00</span>
-          <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+          <span class="seek-wrap"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+            <button id="jump-back" class="jump-back hidden" aria-label="Jump back"></button></span>
           <span id="dur">0:00</span>
         </div>
       </div>
       <div id="stats" class="hidden"></div>
+      <div id="bursts" aria-hidden="true"></div>
     </section>
 
     <section id="panel">
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="next" role="tab">Up next</button>
-        <button class="tab" data-tab="people" role="tab">People</button>
+        <button class="tab active t-blue" data-tab="chat" role="tab" aria-label="Chat"><span class="ti" data-icon="chat"></span><span id="unread" class="badge hidden"></span></button>
+        <button class="tab t-yellow" data-tab="next" role="tab" aria-label="Up next"><span class="ti" data-icon="queue"></span></button>
+        <button class="tab t-green" data-tab="people" role="tab" aria-label="People"><span class="ti" data-icon="people"></span></button>
       </nav>
-      <div id="tab-next" class="tab-body"></div>
+      <div id="tab-chat" class="chat">
+        <div id="chat-list" class="chat-list"></div>
+        <div id="typing" class="typing"></div>
+        <div id="reply-bar" class="reply-bar hidden"><div><b id="reply-who"></b><span id="reply-text"></span></div>
+          <button type="button" id="reply-x" class="icon-btn" aria-label="Cancel reply">✕</button></div>
+        <div id="pic-status" class="pic-status hidden"></div>
+        <div id="burst-bar" class="burst-bar hidden"></div>
+        <form id="composer" class="composer" autocomplete="off">
+          <button type="button" id="burst-btn" class="icon-btn" aria-label="Live reactions">😊</button>
+          <div class="input-wrap">
+            <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Message" enterkeyhint="send"></textarea>
+            <button type="button" id="pic-btn" class="pic-btn" aria-label="Send a picture"></button>
+            <input type="file" id="pic-input" accept="image/*" hidden>
+          </div>
+          <button id="send-btn" class="send" aria-label="Send" disabled></button>
+        </form>
+      </div>
+      <div id="tab-next" class="tab-body hidden"></div>
       <div id="tab-people" class="tab-body hidden"></div>
     </section>
   </main>
@@ -76,9 +96,13 @@
     <div id="pf-colors" class="color-row"></div>
     <label class="switch-row" id="pf-stats-row"><span>Stats for nerds<small>Or hold the video for 5 seconds</small></span>
       <input type="checkbox" id="pf-stats" role="switch"></label>
+    <label class="switch-row" id="pf-bursts-row"><span>Live reactions<small>Emoji people send float over the video</small></span>
+      <input type="checkbox" id="pf-bursts" role="switch"></label>
     <button id="pf-save" class="primary" value="save">Let's go</button>
   </form>
 </dialog>
+
+<div id="lightbox" class="lightbox hidden"><img alt=""></div>
 
 <div id="a2hs" class="hint hidden">
   <span>Tip: tap <b>Share</b>, then <b>Add to Home Screen</b>, for a full-screen app.</span>

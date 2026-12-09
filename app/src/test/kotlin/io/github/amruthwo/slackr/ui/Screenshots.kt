@@ -109,7 +109,18 @@ class Screenshots {
         state: PlaybackState,
         roster: List<Member>,
         status: LinkStatus = LinkStatus.CONNECTED,
+        chat: List<io.github.amruthwo.slackr.core.ChatMsg> = emptyList(),
     ) : Party {
+        override val chat = MutableStateFlow(chat)
+        override val typing = MutableStateFlow(mapOf("a2" to System.currentTimeMillis()))
+        override val bursts = kotlinx.coroutines.flow.MutableSharedFlow<io.github.amruthwo.slackr.core.Burst>()
+        override fun postChat(msg: io.github.amruthwo.slackr.core.ChatMsg) {}
+        override fun react(msgId: String, emoji: String) {}
+        override fun deleteChat(msgId: String) {}
+        override fun typing() {}
+        override fun burst(emoji: String) {}
+        override fun imageUrl(hash: String) = ""
+        override fun uploadImage(bytes: ByteArray): io.github.amruthwo.slackr.core.ChatImage? = null
         override val me = MutableStateFlow(me)
         override val mesh = MutableStateFlow<MeshInfo?>(MeshInfo("m", "Friday Films"))
         override val playlist = MutableStateFlow(playlist)
@@ -135,7 +146,25 @@ class Screenshots {
         state = if (empty) PlaybackState() else PlaybackState(1, 3, "i1", "h1", 90_000, playing = playing || waiting,
             anchorMeshNs = 1_000_000_000L, anchorPositionMs = 31_000, waiting = waiting),
         roster = if (empty) people.take(2) else people,
+        chat = if (empty) emptyList() else demoChat,
     )
+
+    private val demoChat = run {
+        val t = 1_765_000_000_000L
+        fun m(id: String, who: Int, text: String, min: Int, seq: Long, reply: String? = null,
+              ref: io.github.amruthwo.slackr.core.VideoRef? = null, reactions: Map<String, List<String>> = emptyMap()) =
+            io.github.amruthwo.slackr.core.ChatMsg(id, text, people[who].profile.nodeId, people[who].profile.name, t + min * 60_000L, seq,
+                replyTo = reply, videoRef = ref, reactions = reactions)
+        listOf(
+            m("c1", 0, "Welcome to *Friday Films*! Add anything you like to Up next.", 0, 1),
+            m("c2", 2, "Is this the one with the llama keynote?", 1, 2, reactions = mapOf("😂" to listOf("a2", "host"))),
+            m("c3", 3, "@Timezone it is. Watch @0:42", 1, 3, reply = "c2",
+                ref = io.github.amruthwo.slackr.core.VideoRef("i1", 42_000, "Demo Day")),
+            m("c4", 1, "_Incredible_ slide transitions", 2, 4, reactions = mapOf("🔥" to listOf("w1", "a2", "host"), "👍" to listOf("a3"))),
+            m("c5", 1, "Next up is mine, the bloopers", 2, 5),
+            m("c6", 4, "@Caffeinated loading here, give me a sec", 3, 6),
+        )
+    }
 
     // ------------------------------------------------------------------ screens
 
@@ -182,6 +211,17 @@ class Screenshots {
     @Test fun partyTablet() { loadThumbs(); shot("13-party-tablet") { PartyScreen(demoParty(), onLeft = {}) } }
 
     @Test fun settings() = shot("14-settings") { SettingsScreen(me, onBack = {}, onEditProfile = {}) }
+
+    @Test fun tour() = shot("15-tour") { Tour(welcomeTour, onDone = {}) }
+
+    @Test fun library() {
+        fun v(t: String, f: String = "") = io.github.amruthwo.slackr.core.LibVideo("content://demo/$f/$t", t, f, 734_003_200L)
+        io.github.amruthwo.slackr.party.Library.showForScreenshots(io.github.amruthwo.slackr.core.LibraryState(
+            videos = listOf(v("Offsite 2026", "Company"), v("Keynote rehearsal", "Company/All hands"), v("Q3 kickoff", "Company/All hands"),
+                v("Holiday party", "Fun"), v("Llama keynote"), v("Demo Day"), v("Bloopers reel")),
+        ))
+        shot("16-library") { LibraryTab(rememberQueueAdder()) }
+    }
 
     private val wifi = WifiCredentials("DIRECT-sl-Slackr-Maple", "otter-river-pickle")
     private val invite = Invite("abcdefghijklmnopqrstuvwxyz", "k".repeat(43), "Friday Films", wifi.ssid, wifi.passphrase, "192.168.49.1")

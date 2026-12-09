@@ -30,6 +30,16 @@ import io.github.amruthwo.slackr.core.crypto.LinkRefused
 import io.github.amruthwo.slackr.core.crypto.NotAHandshake
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import io.github.amruthwo.slackr.core.Burst
+import io.github.amruthwo.slackr.core.ChatDelete
+import io.github.amruthwo.slackr.core.ChatHistory
+import io.github.amruthwo.slackr.core.ChatMirror
+import io.github.amruthwo.slackr.core.ChatMsg
+import io.github.amruthwo.slackr.core.ChatImage
+import io.github.amruthwo.slackr.core.React
+import io.github.amruthwo.slackr.core.Typing
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
@@ -76,6 +86,16 @@ class PartyClient(
     override val httpPort get() = http.boundPort
 
     private val mediaToken = Link.mediaToken(meshKey)
+    private val mirror = ChatMirror()
+    private val _chat = MutableStateFlow<List<ChatMsg>>(emptyList())
+    override val chat: StateFlow<List<ChatMsg>> = _chat
+    private val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
+    override val typing: StateFlow<Map<String, Long>> = _typing
+    private val _bursts = MutableSharedFlow<Burst>(extraBufferCapacity = 64)
+    override val bursts: SharedFlow<Burst> = _bursts
+    /** How many times the link has been made (1 = never dropped). */
+    @Volatile var linkCount = 0
+        private set
     private val clock = ClockSync()
     @Volatile private var transport: Transport? = null
     @Volatile private var stopped = false
@@ -113,14 +133,50 @@ class PartyClient(
     override fun command(cmd: Cmd) = send(cmd)
     override fun ready(itemId: String) = send(Ready(itemId))
     override fun reportStats(stats: NodeStats) = send(stats)
+    override fun postChat(msg: ChatMsg) = send(msg)
+    override fun imageUrl(hash: String) = "http://$hostAddress:${hostPorts.http}/img/$hash?a=$mediaToken"
+    override fun uploadImage(bytes: ByteArray): ChatImage? = runCatching {
+        val c = java.net.URL("http://$hostAddress:${hostPorts.http}/upload?a=$mediaToken").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = 5_000; c.readTimeout = 30_000
+        c.setFixedLengthStreamingMode(bytes.size)
+        c.setRequestProperty("Content-Type", "application/octet-stream")
+        c.outputStream.use { it.write(bytes) }
+        if (c.responseCode != 200) null
+        else Wire.json.decodeFromString(ChatImage.serializer(), c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+    }.getOrNull()
+    override fun react(msgId: String, emoji: String) = send(React(msgId, emoji))
+    override fun deleteChat(msgId: String) = send(ChatDelete(msgId))
+    override fun typing() = send(Typing())
+    override fun burst(emoji: String) = send(Burst(emoji))
+
     override fun updateProfile(profile: Profile) {
         _me.value = profile
         send(ProfileMsg(profile))
     }
 
+    /**
+     * Queues [msg] for the link's sender thread. Callers are often the UI thread, where Android forbids network
+     * use: sending there threw, and the link dropped every time the player reported its numbers.
+     */
     private fun send(msg: Msg) {
-        val t = transport ?: return
-        runCatching { t.send(Wire.encode(msg)) }.onFailure { t.close() }
+        if (transport == null) return
+        outbox.offer(Wire.encode(msg))
+    }
+
+    private val outbox = java.util.concurrent.LinkedBlockingQueue<String>(1_000)
+
+    private fun sendLoop(t: Transport) {
+        try {
+            while (!stopped) {
+                val text = outbox.take()
+                t.send(text)
+            }
+        } catch (e: InterruptedException) {
+            // link closed
+        } catch (e: Exception) {
+            t.close()
+        }
     }
 
     // ------------------------------------------------------------------ link
@@ -147,6 +203,7 @@ class PartyClient(
                     return
                 }
                 transport = t
+                linkCount++
                 clock.reset()
                 lastState = null
                 lastPlaylistVersion = -1
@@ -154,10 +211,13 @@ class PartyClient(
                     capabilities = Capabilities(canHost = true, fullFlavor = platform.fullFlavor),
                     meshId = meshId, httpPort = http.boundPort)))
                 val pinger = thread(name = "party-ping", isDaemon = true) { pingLoop(t) }
+                val sender = thread(name = "party-send", isDaemon = true) { sendLoop(t) }
                 try {
                     receiveLoop(t)
                 } finally {
                     pinger.interrupt()
+                    sender.interrupt()
+                    outbox.clear()
                     t.close()
                     transport = null
                 }
@@ -211,6 +271,10 @@ class PartyClient(
                     lastPlaylistVersion = msg.version
                     _playlist.value = msg
                 }
+                is ChatHistory -> _chat.value = mirror.reset(msg.messages)
+                is ChatMsg -> _chat.value = mirror.apply(msg)
+                is Typing -> if (msg.nodeId.isNotEmpty()) _typing.value = _typing.value + (msg.nodeId to System.currentTimeMillis())
+                is Burst -> _bursts.tryEmit(msg)
                 is Roster -> {
                     _roster.value = msg.members
                     // The host may have added a suffix to our name to tell us apart.

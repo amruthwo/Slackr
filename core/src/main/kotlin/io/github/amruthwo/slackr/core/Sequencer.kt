@@ -22,6 +22,8 @@ class Sequencer(
         const val LEAD_MS = 1_500L
         const val LEAD_PER_EXTRA_HOP_MS = 300L
         const val MAX_LEAD_MS = 3_000L
+        const val MAX_BOOKMARKS = 50
+
         /** "Previous" restarts the current item if it's further in than this. */
         const val RESTART_MS = 5_000L
 
@@ -77,6 +79,13 @@ class Sequencer(
 
     private fun allReady() = members.keys.all { it in ready }
 
+    /** A reopened room: its playlist and bookmarks, and the current video paused where it was. */
+    @Synchronized
+    fun restore(saved: PlaylistState, positionMs: Long) {
+        setPlaylist(saved.copy(currentIndex = -1))
+        if (saved.currentIndex in saved.items.indices) cue(saved.currentIndex, play = false, startMs = positionMs)
+    }
+
     /** Applies a command. Phase 2 is open mode: everyone may do everything. Returns false if it did nothing. */
     @Synchronized
     fun command(from: String, cmd: Cmd): Boolean {
@@ -103,7 +112,7 @@ class Sequencer(
                     i < p.currentIndex -> p.currentIndex - 1
                     else -> p.currentIndex
                 }
-                setPlaylist(p.copy(items = items, currentIndex = cur))
+                setPlaylist(p.copy(items = items, currentIndex = cur, bookmarks = p.bookmarks.filter { it.itemId != cmd.itemId }))
                 if (wasCurrent) {
                     // Whatever moved into its place plays next (keeping play/pause as it was).
                     val nextIdx = nextPlayable(i - 1, wrap = p.loop)
@@ -175,6 +184,26 @@ class Sequencer(
                 val loop = cmd.loop ?: !p.loop
                 if (loop == p.loop) return false
                 setPlaylist(p.copy(loop = loop))
+                true
+            }
+            CmdAction.BOOKMARK -> {
+                val itemId = cmd.itemId ?: state.itemId ?: return false
+                if (indexOf(itemId) == null) return false
+                val pos = cmd.positionMs ?: if (itemId == state.itemId) state.positionAt(now()) else 0
+                val b = Bookmark(java.util.UUID.randomUUID().toString().take(12), itemId, pos,
+                    (cmd.label ?: "").trim().take(60), from, System.currentTimeMillis())
+                setPlaylist(p.copy(bookmarks = (p.bookmarks + b).takeLast(MAX_BOOKMARKS)))
+                true
+            }
+            CmdAction.UNBOOKMARK -> {
+                if (p.bookmarks.none { it.id == cmd.bookmarkId }) return false
+                setPlaylist(p.copy(bookmarks = p.bookmarks.filter { it.id != cmd.bookmarkId }))
+                true
+            }
+            CmdAction.CLEAR -> {
+                if (p.items.isEmpty()) return false
+                setPlaylist(p.copy(items = emptyList(), currentIndex = -1, bookmarks = emptyList()))
+                stop()
                 true
             }
             CmdAction.SHUFFLE_REST -> {

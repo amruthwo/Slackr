@@ -66,3 +66,17 @@ On devices
 - [ ] The nearby list says "Scan its QR" for a new party and "Rejoin" for one this phone has joined before.
 - [ ] Typing the host's address into a browser (no `#…&k=` part) shows "Open this page from the party's invite".
 - [ ] A phone with the previous build is told the party needs a newer version.
+
+## Phase 3: chat
+
+Automated: `ChatTest` (stamping, order, history cap, reactions, who may delete, timestamps, mentions, the picture
+store), `PartyTest` (chat through a real host: reactions, typing, deletion, pictures with the media token, history
+for a late joiner) and `tools/webtest/chat_test.py` (two browsers against the demo host, pictures included).
+
+On devices
+- [ ] Phone ↔ phone ↔ iPhone: messages, replies (hold a message), reactions (hold, or double-tap for ❤️).
+- [ ] `@0:42` makes a chip; tapping it seeks everyone (or plays that video from there).
+- [ ] 😊 → an emoji floats over everyone's video; Settings → Live reactions off hides them.
+- [ ] Picture from the photo picker; a GIF from Gboard's GIF search; on iPhone, a pasted GIF.
+- [ ] With the app in the background, a message shows a notification; an @mention makes a sound again.
+- [ ] The keyboard never covers the message box; the Chat tab's badge counts unread messages.

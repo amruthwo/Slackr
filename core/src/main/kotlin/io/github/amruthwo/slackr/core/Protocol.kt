@@ -122,7 +122,7 @@ data class PlaybackState(
 data class Ready(val itemId: String, val bufferedMs: Long = 0) : Msg
 
 @Serializable
-enum class CmdAction { ADD, REMOVE, MOVE, PLAY_NOW, NEXT, PREVIOUS, SEEK, PLAY, PAUSE, SET_LOOP, SHUFFLE_REST }
+enum class CmdAction { ADD, REMOVE, MOVE, PLAY_NOW, NEXT, PREVIOUS, SEEK, PLAY, PAUSE, SET_LOOP, SHUFFLE_REST, CLEAR, BOOKMARK, UNBOOKMARK }
 
 /** A playback or playlist command, sent to the sequencer, which checks and applies it. */
 @Serializable @SerialName("cmd")
@@ -134,6 +134,9 @@ data class Cmd(
     val loop: Boolean? = null,
     /** For [CmdAction.ADD]. */
     val item: Item? = null,
+    /** For [CmdAction.BOOKMARK] (its label) and [CmdAction.UNBOOKMARK] (its id). */
+    val label: String? = null,
+    val bookmarkId: String? = null,
 ) : Msg
 
 /** The community playlist. */
@@ -147,9 +150,14 @@ data class PlaylistState(
     val loop: Boolean = false,
     /** Items none of whose sources are here right now. They're skipped. */
     val unavailable: List<String> = emptyList(),
+    /** Group bookmarks: moments to come back to (after lunch, next session). */
+    val bookmarks: List<Bookmark> = emptyList(),
 ) : Msg {
     val current: Item? get() = items.getOrNull(currentIndex)
 }
+
+@Serializable
+data class Bookmark(val id: String, val itemId: String, val positionMs: Long, val label: String = "", val by: String = "", val atMs: Long = 0)
 
 /** A video in the playlist. Media is addressed by [contentHash], served at `/media/<contentHash>`. */
 @Serializable

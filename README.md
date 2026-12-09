@@ -18,9 +18,9 @@ playlist, playback stays in sync to within a frame on every screen, and a chat r
 It runs peer to peer: Android phones host the Wi-Fi and pass videos along, and iPhones and laptops join from a
 browser. There's no server, no cloud and no account; nothing leaves the group.
 
-**Status:** early. Watching together works (Phase 2): host a hotspot or use your Wi-Fi, invite by QR code,
-build a shared playlist and watch in sync, on Android and in the browser. Chat, the mesh and moderation come
-next.
+**Status:** early. Watching together works: host a hotspot or use your Wi-Fi, invite by QR code, build a shared
+playlist, watch in sync and chat beside the video, on Android and in the browser. Private messages, the mesh and
+moderation come next.
 
 ## Features
 
@@ -43,8 +43,20 @@ next.
   to a 720p MP4, made on the phone. Your original isn't touched.
 - **📊 Stats for nerds** on the video: clock offset and round trip, sync error with a sparkline, speed,
   learned latencies, buffer, resolution, dropped frames and the route the video takes.
+- **Full screen** when you turn the phone sideways: chat becomes a bubble you can drag anywhere (or onto the ✕
+  to put it away), and live reactions tuck behind a handle at the lower left.
+- **Jump back:** after a big skip in a long video, a ↶ marker on the progress bar takes everyone back.
+- **Your rooms:** a party is saved when it ends (playlist, bookmarks and chat). Reopen it and everyone's phone
+  reconnects by itself, with no new QR code. The host can bookmark moments to come back to after a break.
+- **Ask to join:** on the same Wi-Fi, someone without the QR code can knock; the host compares two emoji and
+  lets them in.
+- **📚 Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
+  every party and tap to add to Up next.
+- **A welcome tour**, which you can replay from Settings.
 
-**💬 Chat**: group chat beside the video, end-to-end encrypted DMs, live reactions and timestamp chips.
+**💬 Chat**: group chat beside the video with pictures and GIFs, replies, reactions, live reactions floating over
+the video, and `@1:23` timestamps that jump everyone to that moment. (Private messages, end-to-end encrypted, are
+next.)
 
 **🕸️ Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
 

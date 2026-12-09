@@ -28,12 +28,17 @@ class Source(
 
 enum class CachePolicy { LONG, REVALIDATE, NEVER }
 
+/** The biggest POST accepted (chat pictures and GIFs). */
+const val MAX_UPLOAD = 8L shl 20
+
 data class HttpRequest(
     val method: String,
     val path: String,
     val query: Map<String, String>,
     val headers: Map<String, String>,
     val remoteAddress: String?,
+    /** A POST's body (uploads), or null. */
+    val body: ByteArray? = null,
 ) {
     val isBrowser get() = headers["user-agent"]?.contains("Mozilla") == true
 }
@@ -107,8 +112,20 @@ class HttpServer(
                 onWebSocket(WebSocketTransport(socket, input))
                 return
             }
-            if (method != "GET" && method != "HEAD") return respond(out, 405, "Method Not Allowed")
-            val req = HttpRequest(method, path, query, headers, socket.inetAddress?.hostAddress)
+            if (method != "GET" && method != "HEAD" && method != "POST") return respond(out, 405, "Method Not Allowed")
+            var body: ByteArray? = null
+            if (method == "POST") {
+                val len = headers["content-length"]?.toLongOrNull() ?: return respond(out, 411, "Length Required")
+                if (len < 0 || len > MAX_UPLOAD) return respond(out, 413, "Too Large")
+                body = ByteArray(len.toInt())
+                var off = 0
+                while (off < body.size) {
+                    val n = input.read(body, off, body.size - off)
+                    if (n < 0) return
+                    off += n
+                }
+            }
+            val req = HttpRequest(method, path, query, headers, socket.inetAddress?.hostAddress, body)
             when (val r = resolve(req)) {
                 is HttpResponse.Status -> respond(out, r.code, r.text)
                 is HttpResponse.Proxy -> proxy(req, r.url, out)

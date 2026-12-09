@@ -20,6 +20,13 @@ const ICON = {
   down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
   del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   drag: 'M20 9H4v2h16V9zM4 15h16v-2H4v2z',
+  bookmark: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z',
+  chat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
+  queue: 'M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z',
+  people: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+  jumpBack: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
+  picture: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+  send: 'M3.4 20.4l17.45-7.48c.81-.35.81-1.49 0-1.84L3.4 3.6c-.66-.29-1.39.2-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z',
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
   playNow: 'M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
 };
@@ -185,13 +192,17 @@ function connect() {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
       case 'welcome': link = 'connected'; refusal = null; mesh = m.mesh; reportStats(); render(); break;
       case 'refuse': link = 'refused'; refusal = m.reason; render(); break;
+      case 'chatHistory': chatMsgs = new Map(m.messages.map((x) => [x.msgId, x])); if (chatSeen < 0) chatSeen = lastSeq(); renderChat(); break;
+      case 'chat': chatMsgs.set(m.msgId, m); renderChat(); break;
+      case 'typing': if (m.nodeId) { typingAt[m.nodeId] = Date.now(); renderTyping(); } break;
+      case 'burst': floatBurst(m.emoji); break;
       case 'state': if (newer(m, state)) { dlog(`state ${m.epoch} playing=${m.playing} waiting=${m.waiting}`); setState(m); render(); } break;
       case 'playlist': if (m.version > playlist.version) { playlist = m; renderUpNext(); render(); } break;
       case 'roster': {
         roster = m.members;
         const mine = roster.find((x) => x.profile.nodeId === nodeId);
         if (mine && profile && mine.profile.name !== profile.name) { profile.name = mine.profile.name; store.set('profile', profile); }
-        renderPeople(); render(); break;
+        renderPeople(); renderChat(); render(); break;
       }
     }
   };
@@ -220,9 +231,42 @@ function reportStats() {
     speed: video.playbackRate, buffering: isStalled(), bufferAheadMs: bufferAheadMs(), watching: started });
 }
 
+// Jump back: after a jump of more than 30 s in a video of 10+ min (a seek, or an @15:23 chip), a marker on the
+// progress bar takes everyone back to where they were, for a minute. (Same rules as core/JumpBack.kt.)
+const JUMP = { minVideoMs: 600000, minJumpMs: 30000, showForMs: 60000 };
+let jumpMark = null, jumpTimer = null, jumpIgnoreNext = false;
+function noteJump(old, s) {
+  if (!s.itemId || !old || old.itemId !== s.itemId || s.durationMs < JUMP.minVideoMs) {
+    if (!jumpMark || jumpMark.itemId !== s.itemId) setJumpMark(null);
+    return;
+  }
+  if (old.epoch === s.epoch && old.term === s.term || !clock.ready) return;
+  if (jumpIgnoreNext) { jumpIgnoreNext = false; setJumpMark(null); return; }
+  const now = clock.toMesh(nowNs());
+  const before = positionAt(old, now), after = positionAt(s, now);
+  if (Math.abs(after - before) > JUMP.minJumpMs) setJumpMark({ itemId: s.itemId, positionMs: before });
+}
+function setJumpMark(m) {
+  jumpMark = m;
+  clearTimeout(jumpTimer);
+  const b = $('#jump-back');
+  b.classList.toggle('hidden', !m);
+  if (!m) return;
+  b.style.left = `calc(9px + (100% - 18px) * ${Math.min(1, Math.max(0, m.positionMs / state.durationMs))})`;
+  b.setAttribute('aria-label', `Jump back to ${fmt(m.positionMs)}`);
+  jumpTimer = setTimeout(() => setJumpMark(null), JUMP.showForMs);
+  if (typeof showControls === 'function') showControls();
+}
+$('#jump-back').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (jumpMark) { userStart(); jumpIgnoreNext = true; cmd('SEEK', { positionMs: jumpMark.positionMs }); }
+  setJumpMark(null);
+});
+
 function setState(s) {
   const old = state;
   state = s;
+  noteJump(old, s);
   if (!old || old.playing !== s.playing || old.anchorMeshNs !== s.anchorMeshNs || old.anchorPositionMs !== s.anchorPositionMs || old.itemId !== s.itemId) {
     clearTimeout(startTimer); clearTimeout(resyncTimer); resync = null; scheduledAnchor = null; learnAt = null; errEma = null;
     drift.reset(performance.now(), false);
@@ -448,7 +492,11 @@ function renderUpNext() {
     <button class="pill ${playlist.loop ? 'on' : ''}" data-act="loop" aria-pressed="${playlist.loop}">Loop</button>
     <button class="pill" data-act="shuffle">Shuffle the rest</button></div>`;
   if (!items.length) { el.innerHTML = `<div class="empty">Nothing queued yet.<br>Anyone with the app on an Android phone can add videos.</div>`; return; }
-  el.innerHTML = head + `<div class="hint-line">Tap to play · swipe right to play next, left to remove · drag ≡ to reorder</div>` + items.map((it, i) => {
+  const marks = (playlist.bookmarks || []).slice().reverse().map((b) => {
+    const it = items.find((x) => x.itemId === b.itemId); if (!it) return '';
+    return `<button class="bmark" data-act="bmark" data-item="${esc(b.itemId)}" data-pos="${b.positionMs}">${svg('bookmark')}<span>${esc(b.label || it.title)} · ${fmt(b.positionMs)}</span></button>`;
+  }).join('');
+  el.innerHTML = (marks ? `<div class="section-label">Bookmarks</div><div class="bmarks">${marks}</div>` : '') + head + `<div class="hint-line">Tap to play · swipe right to play next, left to remove · drag ≡ to reorder</div>` + items.map((it, i) => {
     const cur = i === playlist.currentIndex;
     const gone = playlist.unavailable.includes(it.itemId);
     const by = it.contributor.nodeId === nodeId ? 'you' : (memberName(it.contributor.nodeId) || it.contributor.name);
@@ -466,6 +514,11 @@ $('#tab-next').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.act === 'loop') return cmd('SET_LOOP', { loop: !playlist.loop });
   if (b.dataset.act === 'shuffle') return cmd('SHUFFLE_REST');
+  if (b.dataset.act === 'bmark') {
+    userStart();
+    const pos = Number(b.dataset.pos);
+    return state && state.itemId === b.dataset.item ? cmd('SEEK', { positionMs: pos }) : cmd('PLAY_NOW', { itemId: b.dataset.item, positionMs: pos });
+  }
 });
 
 // Rows: tap = play now, swipe right = play next, swipe left = remove, drag the handle = reorder.
@@ -634,6 +687,10 @@ $('#play-btn').addEventListener('click', (e) => {
   cmd(state && (state.playing || state.waiting) ? 'PAUSE' : 'PLAY');
   showControls();
 });
+$('#send-btn').innerHTML = svg('send');
+document.querySelectorAll('[data-icon]').forEach((e) => { e.innerHTML = svg(e.dataset.icon); });
+$('#jump-back').innerHTML = svg('jumpBack');
+$('#pic-btn').innerHTML = svg('picture');
 $('#prev-btn').innerHTML = svg('prev');
 $('#next-btn').innerHTML = svg('next');
 $('#next-btn').addEventListener('click', (e) => { e.stopPropagation(); userStart(); cmd('NEXT'); showControls(); });
@@ -642,11 +699,253 @@ const seek = $('#seek');
 seek.addEventListener('input', () => { dragging = true; showControls(true); if (state) $('#pos').textContent = fmt(state.durationMs * seek.value / 1000); });
 seek.addEventListener('change', () => { dragging = false; if (state) cmd('SEEK', { positionMs: Math.round(state.durationMs * seek.value / 1000) }); showControls(); });
 
+let tab = 'chat';
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
+  tab = t.dataset.tab;
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-  $('#tab-next').classList.toggle('hidden', t.dataset.tab !== 'next');
-  $('#tab-people').classList.toggle('hidden', t.dataset.tab !== 'people');
+  $('#tab-chat').classList.toggle('hidden', tab !== 'chat');
+  $('#tab-next').classList.toggle('hidden', tab !== 'next');
+  $('#tab-people').classList.toggle('hidden', tab !== 'people');
+  if (tab === 'chat') { chatSeen = lastSeq(); renderUnread(); scrollChat(true); }
 }));
+
+// ------------------------------------------------------------------ chat
+// The host keeps the room and stamps each message; we show its latest copy of each (by msgId), in its order.
+const QUICK = ['😂', '❤️', '👍', '😮', '😢', '🔥'];
+let chatMsgs = new Map(), chatSeen = -1, replyTo = null, lastTypingSent = 0;
+const typingAt = {};
+let showBursts = store.get('bursts', true);
+const lastSeq = () => { let n = 0; chatMsgs.forEach((m) => { if (m.seq > n) n = m.seq; }); return n; };
+const sortedChat = () => [...chatMsgs.values()].sort((a, b) => a.seq - b.seq);
+const STAMP = /(^|[^\w@])@(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\b/;
+function stampMs(text) {
+  const m = STAMP.exec(text); if (!m) return null;
+  const h = Number(m[2] || 0), mm = Number(m[3]), ss = Number(m[4]);
+  if (ss >= 60 || (m[2] && mm >= 60)) return null;
+  return ((h * 60 + mm) * 60 + ss) * 1000;
+}
+function mentionsMe(text) {
+  const first = profile ? profile.name.split(' ')[0] : '';
+  return !!first && new RegExp(`@${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i').test(text);
+}
+// Markdown-lite: `code`, *bold*, _italic_, links, @mentions and @1:23 stamps. Escapes everything else.
+const TOKEN = /`([^`\n]+)`|\*([^*\n]+)\*|(^|[^\w])_([^_\n]+)_(?![\w])|(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])|(^|[^\w@])(@\d{1,2}(?::\d{2}){1,2})\b|(^|[^\w])(@[\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
+function chatHtml(text) {
+  const firsts = roster.map((m) => m.profile.name.split(' ')[0].toLowerCase());
+  let out = '', at = 0, m;
+  TOKEN.lastIndex = 0;
+  while ((m = TOKEN.exec(text))) {
+    out += esc(text.slice(at, m.index));
+    if (m[1] != null) out += `<code>${esc(m[1])}</code>`;
+    else if (m[2] != null) out += `<b>${esc(m[2])}</b>`;
+    else if (m[4] != null) out += `${esc(m[3])}<i>${esc(m[4])}</i>`;
+    else if (m[5] != null) out += `<a href="${esc(m[5])}" target="_blank" rel="noopener noreferrer">${esc(m[5])}</a>`;
+    else if (m[7] != null) out += `${esc(m[6])}<span class="mention">${esc(m[7])}</span>`;
+    else if (m[9] != null) out += esc(m[8]) + (firsts.includes(m[9].slice(1).toLowerCase()) ? `<span class="mention">${esc(m[9])}</span>` : esc(m[9]));
+    at = TOKEN.lastIndex;
+  }
+  return out + esc(text.slice(at));
+}
+const timeOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function nearBottom() { const l = $('#chat-list'); return l.scrollHeight - l.scrollTop - l.clientHeight < 80; }
+function scrollChat(force) { const l = $('#chat-list'); if (force || nearBottom()) l.scrollTop = l.scrollHeight; }
+function renderUnread() {
+  const n = sortedChat().filter((m) => m.seq > chatSeen && m.author !== nodeId && !m.deleted).length;
+  const b = $('#unread'); b.textContent = n > 99 ? '99+' : String(n); b.classList.toggle('hidden', n === 0 || tab === 'chat');
+}
+function renderChat() {
+  const stick = nearBottom();
+  const list = sortedChat();
+  if (tab === 'chat') chatSeen = lastSeq();
+  let prev = null;
+  $('#chat-list').innerHTML = list.length ? list.map((m) => {
+    const mine = m.author === nodeId;
+    const first = !prev || prev.author !== m.author || m.sentAtMs - prev.sentAtMs > 300000 || prev.deleted;
+    prev = m;
+    const who = roster.find((x) => x.profile.nodeId === m.author);
+    const p = who ? who.profile : { name: m.authorName, emoji: '🙂', color: 'SLATE' };
+    const head = first ? `<div class="msg-head">${mine ? timeOf(m.sentAtMs) : `${esc(p.name)} · ${timeOf(m.sentAtMs)}`}</div>` : '';
+    if (m.deleted) return `<div class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}">${mine ? '' : `<div class="msg-av">${first ? avatar(p, 'sm') : ''}</div>`}<div class="msg-col">${head}<div class="bubble deleted">Message deleted</div></div></div>`;
+    const q = m.replyTo && chatMsgs.get(m.replyTo);
+    const quote = q ? `<div class="quote"><b>${esc(q.authorName)}</b><span>${q.deleted ? 'Message deleted' : esc(q.text || (q.image ? 'Picture' : ''))}</span></div>` : '';
+    const im = m.image;
+    const pic = im ? `<img class="chat-img" src="/img/${esc(im.hash)}?a=${MEDIA_TOKEN}" alt="" loading="lazy" data-act="pic"
+      style="aspect-ratio:${im.width > 0 && im.height > 0 ? Math.min(2.5, Math.max(0.5, im.width / im.height)) : 4 / 3}">` : '';
+    const ref = m.videoRef ? `<button class="vref" data-act="vref">${svg('play')}${fmt(m.videoRef.positionMs)}${state && state.itemId === m.videoRef.itemId || !m.videoRef.title ? '' : ` · ${esc(m.videoRef.title)}`}</button>` : '';
+    const reacts = Object.entries(m.reactions || {}).map(([e, w]) => `<button class="react ${w.includes(nodeId) ? 'mine' : ''}" data-act="react" data-e="${esc(e)}">${esc(e)}${w.length > 1 ? ` ${w.length}` : ''}</button>`).join('');
+    return `<div class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}" data-id="${esc(m.msgId)}">
+      ${mine ? '' : `<div class="msg-av">${first ? avatar(p, 'sm') : ''}</div>`}
+      <div class="msg-col">${head}<div class="bubble ${!mine && mentionsMe(m.text) ? 'mentioned' : ''} ${pic && !m.text ? 'pic-only' : ''}">${quote}${pic}${m.text ? `<div class="msg-text">${chatHtml(m.text)}</div>` : ''}${ref}</div>
+      ${reacts ? `<div class="reacts">${reacts}</div>` : ''}</div></div>`;
+  }).join('') : '<div class="empty">Say hi! Type @1:23 to point at a moment in the video.</div>';
+  scrollChat(stick);
+  renderUnread();
+}
+function renderTyping() {
+  const now = Date.now();
+  const names = Object.entries(typingAt).filter(([id, t]) => now - t < 4000 && id !== nodeId).map(([id]) => (memberName(id) || '').split(' ')[0]).filter(Boolean);
+  $('#typing').textContent = names.length === 0 ? '' : names.length === 1 ? `${names[0]} is typing…` : names.length === 2 ? `${names[0]} and ${names[1]} are typing…` : 'Several people are typing…';
+}
+setInterval(renderTyping, 1000);
+
+function sendChat() {
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  const ms = stampMs(text);
+  const item = state && state.itemId ? playlist.items.find((i) => i.itemId === state.itemId) : null;
+  const msgId = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
+  send({ t: 'chat', msgId, text, replyTo: replyTo ? replyTo.msgId : null,
+    videoRef: ms != null && item ? { itemId: item.itemId, positionMs: ms, title: item.title } : null });
+  input.value = ''; autosize(); setReply(null);
+  scrollChat(true);
+}
+function autosize() {
+  const i = $('#chat-input'); i.style.height = 'auto'; i.style.height = `${Math.min(i.scrollHeight, 120)}px`; i.style.overflowY = i.scrollHeight > 120 ? 'auto' : 'hidden';
+  $('#send-btn').disabled = !i.value.trim();
+}
+function setReply(m) {
+  replyTo = m;
+  $('#reply-bar').classList.toggle('hidden', !m);
+  if (m) { $('#reply-who').textContent = `Replying to ${m.authorName}`; $('#reply-text').textContent = m.text || (m.image ? 'Picture' : ''); $('#chat-input').focus(); }
+}
+$('#composer').addEventListener('submit', (e) => { e.preventDefault(); sendChat(); });
+$('#chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); } });
+$('#chat-input').addEventListener('input', () => {
+  autosize();
+  if ($('#chat-input').value.trim() && Date.now() - lastTypingSent > 3000) { lastTypingSent = Date.now(); send({ t: 'typing' }); }
+});
+$('#reply-x').addEventListener('click', () => setReply(null));
+
+// Pictures and GIFs: from the picker, or pasted (the iPhone keyboard's GIFs paste as pictures). GIFs go as they
+// are so they keep moving; big photos are shrunk to 1600 px JPEG first. They're uploaded to the host, then sent.
+let sendingPic = false;
+function picStatus(text, bad) { const s = $('#pic-status'); s.textContent = text || ''; s.classList.toggle('hidden', !text); s.classList.toggle('bad', !!bad); }
+async function shrink(file) {
+  if (file.type === 'image/gif') return { blob: file, ...(await dims(file)) };
+  const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = URL.createObjectURL(file); });
+  const w = img.naturalWidth, h = img.naturalHeight;
+  URL.revokeObjectURL(img.src);
+  const plain = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+  if (plain && Math.max(w, h) <= 1600 && file.size <= 1500000) return { blob: file, width: w, height: h };
+  const scale = Math.min(1, 1600 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+  return { blob, width: c.width, height: c.height };
+}
+function dims(file) {
+  return new Promise((ok) => { const i = new Image(); i.onload = () => { ok({ width: i.naturalWidth, height: i.naturalHeight }); URL.revokeObjectURL(i.src); }; i.onerror = () => ok({ width: 0, height: 0 }); i.src = URL.createObjectURL(file); });
+}
+async function sendPicture(file) {
+  if (sendingPic || !file || !file.type.startsWith('image/')) return;
+  sendingPic = true; picStatus('Sending picture…');
+  try {
+    const p = await shrink(file);
+    if (p.blob.size > 8 * 1024 * 1024) throw new Error('too big');
+    const r = await fetch(`/upload?a=${MEDIA_TOKEN}`, { method: 'POST', body: p.blob });
+    if (!r.ok) throw new Error(`upload ${r.status}`);
+    const info = await r.json();
+    const input = $('#chat-input');
+    const msgId = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
+    send({ t: 'chat', msgId, text: input.value.trim(), replyTo: replyTo ? replyTo.msgId : null, image: { ...info, width: p.width, height: p.height } });
+    input.value = ''; autosize(); setReply(null); picStatus('');
+    scrollChat(true);
+  } catch (e) {
+    picStatus(String(e.message) === 'too big' ? 'That picture is too big (up to 8 MB).' : 'Couldn’t send the picture. Try again?', true);
+  } finally { sendingPic = false; }
+}
+$('#pic-btn').addEventListener('click', () => $('#pic-input').click());
+$('#pic-input').addEventListener('change', () => { const f = $('#pic-input').files[0]; $('#pic-input').value = ''; sendPicture(f); });
+$('#chat-input').addEventListener('paste', (e) => {
+  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); sendPicture(f); }
+});
+$('#lightbox').addEventListener('click', () => $('#lightbox').classList.add('hidden'));
+
+// Live reactions: float over everyone's video for 2 s.
+$('#burst-bar').innerHTML = QUICK.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join('');
+$('#burst-btn').addEventListener('click', () => {
+  const open = $('#burst-bar').classList.toggle('hidden') === false;
+  $('#burst-btn').textContent = open ? '✕' : '😊';
+});
+$('#burst-bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  send({ t: 'burst', emoji: b.dataset.e });
+  floatBurst(b.dataset.e);
+});
+function floatBurst(emoji) {
+  if (!showBursts || $('#bursts').childElementCount > 24) return;
+  const el = document.createElement('span');
+  el.className = 'burst';
+  el.textContent = emoji;
+  el.style.left = `${62 + Math.random() * 30}%`;
+  el.style.setProperty('--wobble', `${(Math.random() * 2 - 1) * 14}px`);
+  el.addEventListener('animationend', () => el.remove());
+  $('#bursts').appendChild(el);
+}
+
+// On a message: hold (or right-click) for reactions, reply, copy, delete; double-tap for ❤️.
+let msgMenu = null, msgHold = null, lastTap = { id: null, t: 0 };
+function closeMsgMenu() { if (msgMenu) { msgMenu.remove(); msgMenu = null; } }
+function openMsgMenu(row, x, y) {
+  closeMsgMenu();
+  const m = chatMsgs.get(row.dataset.id); if (!m || m.deleted) return;
+  const mine = m.author === nodeId;
+  msgMenu = document.createElement('div');
+  msgMenu.className = 'msg-menu';
+  msgMenu.innerHTML = `<div class="menu-emoji">${QUICK.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
+    <button data-act="reply">Reply</button><button data-act="copy">Copy text</button>
+    ${mine ? '<button data-act="del">Delete</button>' : ''}`;
+  document.body.appendChild(msgMenu);
+  const r = msgMenu.getBoundingClientRect();
+  msgMenu.style.left = `${Math.max(8, Math.min(x - r.width / 2, innerWidth - r.width - 8))}px`;
+  msgMenu.style.top = `${Math.max(8, Math.min(y - r.height - 12, innerHeight - r.height - 8))}px`;
+  msgMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.e) send({ t: 'react', msgId: m.msgId, emoji: b.dataset.e });
+    else if (b.dataset.act === 'reply') setReply(m);
+    else if (b.dataset.act === 'copy') { if (navigator.clipboard) navigator.clipboard.writeText(m.text).catch(() => {}); }
+    else if (b.dataset.act === 'del') send({ t: 'chatDelete', msgId: m.msgId });
+    closeMsgMenu();
+  });
+}
+document.addEventListener('pointerdown', (e) => { if (msgMenu && !msgMenu.contains(e.target)) closeMsgMenu(); }, true);
+const chatList = $('#chat-list');
+chatList.addEventListener('contextmenu', (e) => { const row = e.target.closest('.msg[data-id]'); if (row) { e.preventDefault(); openMsgMenu(row, e.clientX, e.clientY); } });
+chatList.addEventListener('pointerdown', (e) => {
+  const bubble = e.target.closest('.bubble'); if (!bubble || e.target.closest('a,button')) return;
+  const row = bubble.closest('.msg[data-id]'); if (!row) return;
+  const x = e.clientX, y = e.clientY;
+  clearTimeout(msgHold);
+  msgHold = setTimeout(() => { msgHold = 'fired'; if (navigator.vibrate) navigator.vibrate(20); openMsgMenu(row, x, y); }, 450);
+});
+['pointerup', 'pointercancel', 'pointermove'].forEach((ev) => chatList.addEventListener(ev, (e) => {
+  if (ev === 'pointermove' && msgHold && msgHold !== 'fired') return; // small finger jitter is fine; scrolling cancels via pointercancel
+  if (msgHold !== 'fired') clearTimeout(msgHold);
+  if (ev === 'pointerup' && msgHold !== 'fired') {
+    const row = e.target.closest('.msg[data-id]');
+    if (row && e.target.closest('.bubble') && !e.target.closest('a,button')) {
+      const now = Date.now();
+      if (lastTap.id === row.dataset.id && now - lastTap.t < 350) { send({ t: 'react', msgId: row.dataset.id, emoji: '❤️' }); lastTap = { id: null, t: 0 }; }
+      else lastTap = { id: row.dataset.id, t: now };
+    }
+  }
+  if (ev !== 'pointermove') msgHold = null;
+}));
+chatList.addEventListener('click', (e) => {
+  if (e.target.dataset.act === 'pic') { $('#lightbox img').src = e.target.src; $('#lightbox').classList.remove('hidden'); return; }
+  const b = e.target.closest('button'); if (!b) return;
+  const m = chatMsgs.get(b.closest('.msg[data-id]').dataset.id); if (!m) return;
+  if (b.dataset.act === 'react') send({ t: 'react', msgId: m.msgId, emoji: b.dataset.e });
+  if (b.dataset.act === 'vref' && m.videoRef) {
+    userStart();
+    if (state && state.itemId === m.videoRef.itemId) cmd('SEEK', { positionMs: m.videoRef.positionMs });
+    else cmd('PLAY_NOW', { itemId: m.videoRef.itemId, positionMs: m.videoRef.positionMs });
+  }
+});
+renderChat();
 
 // ------------------------------------------------------------------ profile
 let choices = { emojiChoices: ['🙂', '😎', '🦦', '🦙', '🦤', '🦀', '☕', '📊'], colors: COLORS };
@@ -669,6 +968,8 @@ async function openProfile(first) {
   $('#pf-name').value = draft.name;
   $('#pf-stats').checked = !$('#stats').classList.contains('hidden');
   $('#pf-stats-row').classList.toggle('hidden', first);
+  $('#pf-bursts').checked = showBursts;
+  $('#pf-bursts-row').classList.toggle('hidden', first);
   renderProfileForm();
   $('#profile-dlg').showModal();
   const sel = $('#pf-emoji .sel');
@@ -682,7 +983,7 @@ $('#profile-form').addEventListener('submit', () => {
   const firstTime = !profile;
   profile = draft;
   store.set('profile', profile);
-  if (firstTime) { userStart(); connect(); } else { send({ t: 'profile', profile: myProfile() }); setStats($('#pf-stats').checked); }
+  if (firstTime) { userStart(); connect(); } else { send({ t: 'profile', profile: myProfile() }); setStats($('#pf-stats').checked); showBursts = $('#pf-bursts').checked; store.set('bursts', showBursts); }
   render();
 });
 $('#profile-dlg').addEventListener('cancel', (e) => { if (!profile) e.preventDefault(); });

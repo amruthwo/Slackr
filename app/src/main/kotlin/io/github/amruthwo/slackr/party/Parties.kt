@@ -58,16 +58,27 @@ object Parties {
 
     // ------------------------------------------------------------------ hosting
 
-    /** Starts hosting. [hotspot]: make this phone's own Wi-Fi network (else use the current Wi-Fi). */
-    fun host(context: Context, name: String, hotspot: Boolean) {
+    /**
+     * Starts hosting. [hotspot]: make this phone's own Wi-Fi network (else use the current Wi-Fi). [reopen]: a room
+     * this phone hosted before: same key, name and hotspot, so phones and home-screen web apps reconnect by
+     * themselves, with its playlist, bookmarks, position and chat.
+     */
+    fun host(context: Context, name: String, hotspot: Boolean, reopen: Mesh? = null) {
         leave(context)
         val me = Me.profile.value
-        val wifi = if (hotspot) Hotspot.newCredentials() else null
-        val mesh = Mesh.create(name.ifBlank { "${me.name.substringBefore(' ')}'s party" }, me.nodeId, System.currentTimeMillis(), wifi)
+        val now = System.currentTimeMillis()
+        val wifi = if (hotspot) reopen?.wifi ?: Hotspot.newCredentials() else null
+        val mesh = reopen?.copy(wifi = wifi, ownerNodeId = me.nodeId, lastUsed = now)
+            ?: Mesh.create(name.ifBlank { "${me.name.substringBefore(' ')}'s party" }, me.nodeId, now, wifi).copy(lastUsed = now)
         saveMesh(mesh)
         if (wifi != null) Hotspot.start(context, wifi)
-        val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() })
+        val saved = reopen?.let { Rooms.load(context, it.meshId) }?.copy(mesh = mesh)
+        val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() }, restore = saved)
         host.start()
+        hostSaver = scope.launch(Dispatchers.IO) {
+            // Keep the room saved as it goes, so it can be reopened even if the phone dies.
+            while (true) { kotlinx.coroutines.delay(30_000); Rooms.save(context, host.snapshot()) }
+        }
         _mesh.value = mesh
         _invite.value = Invite(mesh.meshId, mesh.meshKey, mesh.name, wifi?.ssid, wifi?.passphrase,
             host = if (wifi != null) HOTSPOT_HOST else lanAddress())
@@ -101,8 +112,13 @@ object Parties {
 
     private fun connect(context: Context, invite: Invite) {
         val host = invite.hostAddress ?: HOTSPOT_HOST
-        // Remember the key, so this party can be rejoined from the nearby list later without the QR code.
-        if (invite.meshId.isNotBlank()) saveMesh(Mesh(invite.meshId, invite.name ?: "", invite.meshKey, System.currentTimeMillis(), ""))
+        // Remember the whole invite, so this party can be rejoined later without the QR code.
+        if (invite.meshId.isNotBlank()) {
+            val old = savedMeshes().firstOrNull { it.meshId == invite.meshId }
+            val wifi = if (invite.ssid != null && invite.passphrase != null) WifiCredentials(invite.ssid!!, invite.passphrase!!) else old?.wifi
+            saveMesh(Mesh(invite.meshId, invite.name ?: old?.name ?: "", invite.meshKey, old?.created ?: System.currentTimeMillis(),
+                old?.ownerNodeId ?: "", wifi, host = invite.host ?: old?.host, lastUsed = System.currentTimeMillis()))
+        }
         val client = PartyClient(AndroidPlatform(context), Me.profile.value, host, meshId = invite.meshId.ifBlank { null }, meshKey = invite.meshKey,
             onWifi = { /* Phase 2: the invite already carried it, and Android remembers the suggestion. */ })
         client.start()
@@ -116,14 +132,24 @@ object Parties {
         player?.release()
         player = SyncedPlayer(app, p)
         _party.value = p
+        ChatNotifier.reset()
         jobs = listOf(
             scope.launch { Me.profile.drop(1).collect { p.updateProfile(it) } },
+            scope.launch { p.chat.collect { ChatNotifier.onChat(app, p, it) } },
+            scope.launch {
+                p.mesh.collect { info ->
+                    val m = info?.let { i -> savedMeshes().firstOrNull { it.meshId == i.meshId } } ?: return@collect
+                    if (m.name != info.name) saveMesh(m.copy(name = info.name))
+                }
+            },
         )
         startService(app)
     }
 
-    /** Leaves (or ends, when hosting) the party. */
+    /** Leaves (or ends, when hosting) the party. A hosted room is saved, to reopen later. */
     fun leave(context: Context) {
+        hostSaver?.cancel(); hostSaver = null
+        (_party.value as? PartyHost)?.let { h -> runCatching { Rooms.save(context, h.snapshot()) } }
         jobs.forEach { it.cancel() }
         jobs = emptyList()
         player?.release()
@@ -199,12 +225,58 @@ object Parties {
             .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
     }.getOrNull()
 
+    private var hostSaver: Job? = null
+
+    /** Rooms this phone hosted or joined, most recent first. */
+    private val _rooms = MutableStateFlow<List<Mesh>>(emptyList())
+    val rooms: StateFlow<List<Mesh>> = _rooms
+    fun refreshRooms() { _rooms.value = savedMeshes().sortedByDescending { maxOf(it.lastUsed, it.created) } }
+
+    /**
+     * Asks a party found on this Wi-Fi to let us in (no invite yet). [onCode] gets the two emoji to compare with
+     * the host's screen; [onDone] gets null once we're in, or why not. Returns a way to give up.
+     */
+    fun askToJoin(context: Context, f: io.github.amruthwo.slackr.core.net.FoundParty, onCode: (String) -> Unit, onDone: (String?) -> Unit): () -> Unit {
+        val app = context.applicationContext
+        val socket = java.net.Socket()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        Thread({
+            val result = runCatching {
+                socket.connect(java.net.InetSocketAddress(f.address, f.beacon.peerPort), 4_000)
+                socket.soTimeout = 150_000
+                io.github.amruthwo.slackr.core.crypto.Knock.ask(
+                    io.github.amruthwo.slackr.core.net.FrameTransport(socket), Me.profile.value,
+                    onCode = { c -> main.post { onCode(c) } },
+                ).getOrThrow()
+            }
+            runCatching { socket.close() }
+            if (!cancelled.get()) main.post {
+                result.onSuccess { a ->
+                    join(app, Invite(a.meshId, a.meshKey, a.name, a.ssid, a.passphrase, host = "${f.address}:${f.beacon.peerPort}"))
+                    onDone(null)
+                }.onFailure { e -> onDone(if (e is java.io.IOException) "Couldn't reach that party." else e.message ?: "Couldn't reach that party.") }
+            }
+        }, "ask-to-join").start()
+        return { cancelled.set(true); runCatching { socket.close() } }
+    }
+
+    /** Joins a room again from what this phone remembers of its invite. */
+    fun rejoin(context: Context, m: Mesh) =
+        join(context, Invite(m.meshId, m.meshKey, m.name, m.wifi?.ssid, m.wifi?.passphrase, m.host ?: HOTSPOT_HOST))
+
+    fun forget(context: Context, meshId: String) {
+        Prefs.meshesJson = Wire.json.encodeToString(ListSerializer(Mesh.serializer()), savedMeshes().filter { it.meshId != meshId })
+        Rooms.delete(context, meshId)
+        refreshRooms()
+    }
+
     private fun savedMeshes(): List<Mesh> =
         runCatching { Wire.json.decodeFromString(ListSerializer(Mesh.serializer()), Prefs.meshesJson!!) }.getOrDefault(emptyList())
 
     private fun saveMesh(m: Mesh) {
         val list = savedMeshes().filter { it.meshId != m.meshId }
         Prefs.meshesJson = Wire.json.encodeToString(ListSerializer(Mesh.serializer()), (listOf(m) + list).take(20))
+        refreshRooms()
     }
 
     /** The key of a party this phone made or joined before, so it can rejoin from the nearby list. */

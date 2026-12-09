@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,7 @@ import io.github.amruthwo.slackr.core.Profile
 import io.github.amruthwo.slackr.update.Updater
 
 @Composable
-fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Unit) {
+fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Unit, onTour: () -> Unit = {}) {
     val context = LocalContext.current
     val themeMode by Prefs.themeMode.collectAsState()
     Scaffold(
@@ -96,6 +97,15 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                         }
                         androidx.compose.material3.Switch(stats, onCheckedChange = Prefs::setShowStats)
                     }
+                    val bursts by Prefs.showBursts.collectAsState()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Live reactions", style = MaterialTheme.typography.bodyLarge)
+                            Text("Emoji people send float over the video for a moment.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(bursts, onCheckedChange = Prefs::setShowBursts)
+                    }
                 }
             },
             {
@@ -129,6 +139,7 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    SettingsButton("Take the tour again", onTour)
                     SettingsButton("Source code on GitHub") {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${Updater.REPO}")))
                     }

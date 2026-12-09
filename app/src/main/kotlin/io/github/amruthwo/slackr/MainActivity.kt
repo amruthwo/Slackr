@@ -40,6 +40,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        io.github.amruthwo.slackr.party.ChatNotifier.foreground(this, true)
+    }
+
+    override fun onStop() {
+        io.github.amruthwo.slackr.party.ChatNotifier.foreground(this, false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

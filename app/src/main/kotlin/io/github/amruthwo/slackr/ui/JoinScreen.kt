@@ -70,6 +70,7 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
         onDispose { Parties.stopLooking() }
     }
     var pending by remember { mutableStateOf<Invite?>(null) }
+    var asking by remember { mutableStateOf<io.github.amruthwo.slackr.core.net.FoundParty?>(null) }
     val askNet = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         // Join either way: if "Nearby devices" was refused, the party screen explains and offers to ask again.
         pending?.let { Parties.join(context, it); onJoined() }
@@ -80,6 +81,8 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
         val perms = PartyPermissions.needed(context, hotspot = false)
         if (perms.isEmpty()) { Parties.join(context, invite); onJoined() } else { pending = invite; askNet.launch(perms.toTypedArray()) }
     }
+
+    asking?.let { f -> AskToJoinDialog(f, onJoined = onJoined, onClose = { asking = null }) }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -126,7 +129,7 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
                                 if (key != null) join(Invite(b.meshId, meshKey = key, name = b.name, host = "${f.address}:${b.peerPort}"))
-                                else hint = "To join ${b.name}, scan its invite QR code on ${b.hostName}'s phone. That keeps strangers on the same Wi-Fi out."
+                                else asking = f
                             }.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -136,7 +139,7 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
                                 Text("${b.hostName} · ${b.people} ${if (b.people == 1) "person" else "people"}",
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(if (key != null) "Rejoin" else "Scan its QR", color = MaterialTheme.colorScheme.primary,
+                            Text(if (key != null) "Rejoin" else "Ask to join", color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
@@ -157,4 +160,36 @@ fun JoinScreen(onBack: () -> Unit, onJoined: () -> Unit) {
             }
         }
     }
+}
+
+/** Knocking on a party without an invite: shows the two emoji to compare with the host's screen while they decide. */
+@Composable
+private fun AskToJoinDialog(f: io.github.amruthwo.slackr.core.net.FoundParty, onJoined: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var code by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val b = f.beacon
+    DisposableEffect(f) {
+        val cancel = Parties.askToJoin(context, f, onCode = { code = it }, onDone = { why -> if (why == null) { onClose(); onJoined() } else problem = why })
+        onDispose { cancel() }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (problem != null) "Not this time" else "Asking to join ${b.name}") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                when {
+                    problem != null -> Text(problem!!)
+                    code == null -> Text("Knocking…")
+                    else -> {
+                        Text("${b.hostName} sees your request. Check their screen shows the same two pictures:", textAlign = TextAlign.Center)
+                        Text(code!!, style = MaterialTheme.typography.displayMedium)
+                        Text("If they don't match, something's in between: tap Cancel.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(if (problem != null) "OK" else "Cancel") } },
+    )
 }

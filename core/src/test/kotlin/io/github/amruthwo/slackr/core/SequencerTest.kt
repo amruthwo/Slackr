@@ -175,6 +175,45 @@ class SequencerTest {
         assertEquals(2_100, Sequencer.leadMs(3))
         assertEquals(3_000, Sequencer.leadMs(10))
     }
+    @Test fun clearEmptiesTheQueueAndStops() {
+        seq.join("alice")
+        add("a"); add("b"); add("c")
+        seq.command("alice", Cmd(CmdAction.PLAY))
+        assertTrue(seq.command("alice", Cmd(CmdAction.CLEAR)))
+        assertTrue(seq.playlist.items.isEmpty())
+        assertEquals(-1, seq.playlist.currentIndex)
+        assertNull(seq.state.itemId)
+        assertFalse(seq.state.playing || seq.state.waiting)
+        assertFalse(seq.command("alice", Cmd(CmdAction.CLEAR))) // already empty
+    }
+
+    @Test fun bookmarksAndRestore() {
+        seq.join("alice")
+        add("a", durationMs = 3_600_000); add("b")
+        seq.command("alice", Cmd(CmdAction.PLAY))
+        seq.ready("alice", "a")
+        advance(2_000 + 90_000) // the 1.5 s lead, then 90 s in
+        assertTrue(seq.command("alice", Cmd(CmdAction.BOOKMARK, label = "  lunch  ")))
+        val b = seq.playlist.bookmarks.single()
+        assertEquals("a", b.itemId); assertEquals("lunch", b.label)
+        assertTrue(b.positionMs in 89_000..92_000, "at ${b.positionMs}")
+        assertFalse(seq.command("alice", Cmd(CmdAction.BOOKMARK, itemId = "nope")))
+
+        // Reopened: same playlist and bookmark, paused where it was.
+        val again = Sequencer({ nowNs })
+        again.join("alice")
+        again.restore(seq.playlist, 90_000)
+        assertEquals(listOf("a", "b"), again.playlist.items.map { it.itemId })
+        assertEquals(listOf(b), again.playlist.bookmarks)
+        assertEquals("a", again.state.itemId); assertEquals(90_000, again.state.anchorPositionMs)
+        assertFalse(again.state.playing)
+
+        assertTrue(seq.command("alice", Cmd(CmdAction.UNBOOKMARK, bookmarkId = b.id)))
+        assertTrue(seq.playlist.bookmarks.isEmpty())
+        seq.command("alice", Cmd(CmdAction.BOOKMARK, itemId = "b", positionMs = 5_000))
+        seq.command("alice", Cmd(CmdAction.REMOVE, itemId = "b")) // removing a video drops its bookmarks
+        assertTrue(seq.playlist.bookmarks.isEmpty())
+    }
 }
 
 class MeshTest {
@@ -230,4 +269,5 @@ class SequencerReadyTest {
         assertTrue(seq.state.playing)
         assertFalse(seq.state.waiting)
     }
+
 }

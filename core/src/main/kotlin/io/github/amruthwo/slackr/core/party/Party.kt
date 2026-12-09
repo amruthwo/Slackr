@@ -13,6 +13,12 @@ import io.github.amruthwo.slackr.core.Ports
 import io.github.amruthwo.slackr.core.Profile
 import io.github.amruthwo.slackr.core.net.Source
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import io.github.amruthwo.slackr.core.Burst
+import io.github.amruthwo.slackr.core.Chat
+import io.github.amruthwo.slackr.core.ChatMsg
+import io.github.amruthwo.slackr.core.ChatImage
+import io.github.amruthwo.slackr.core.VideoRef
 
 /** What a party needs from the device it runs on. */
 interface Platform {
@@ -65,4 +71,34 @@ interface Party {
     fun reportStats(stats: NodeStats)
     fun updateProfile(profile: Profile)
     fun stop()
+
+    // ------------------------------------------------------------------ chat
+
+    /** The group room, oldest first. */
+    val chat: StateFlow<List<ChatMsg>>
+    /** Who's typing: node id → when we heard (wall ms). Older than 4 s means they stopped. */
+    val typing: StateFlow<Map<String, Long>>
+    /** Live reactions from others, to float over the video. */
+    val bursts: SharedFlow<Burst>
+
+    fun postChat(msg: ChatMsg)
+    fun react(msgId: String, emoji: String)
+    fun deleteChat(msgId: String)
+    fun typing()
+    fun burst(emoji: String)
+    /** Where to load a chat picture from. */
+    fun imageUrl(hash: String): String
+    /** Uploads a picture or GIF to the host (blocking: call off the main thread). Null if it was refused. */
+    fun uploadImage(bytes: ByteArray): ChatImage?
+
+    /** Sends [text] to the room. `@1:23` in it points at that moment of what's playing. */
+    fun sendChat(text: String, replyTo: String? = null, image: ChatImage? = null) {
+        val itemId = state.value.itemId
+        val ref = Chat.timestampMs(text)?.let { ms ->
+            itemId?.let { id -> VideoRef(id, ms, playlist.value.items.firstOrNull { it.itemId == id }?.title ?: "") }
+        }
+        postChat(ChatMsg(msgId = newMsgId(), text = text, replyTo = replyTo, videoRef = ref, image = image))
+    }
 }
+
+fun newMsgId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(20)

@@ -50,13 +50,18 @@ key can work it out, so strangers on the same Wi-Fi get `403`. The video bytes t
 way: someone on the same Wi-Fi who also knows the key could watch them, which is no more than joining would give.
 On a party's own hotspot the Wi-Fi itself is WPA2-encrypted too.
 
+Chat pictures and GIFs work the same way: uploaded to the host (`POST /upload?a=<token>`, up to 8 MB), kept in
+its memory for the party only (about 100 MB, oldest dropped first), and served at `/img/<hash>?a=<token>`. The host
+keeps only real JPEG, PNG, GIF and WebP files, judged by their first bytes.
+
 Open to anyone on the network: the web page itself, `/version`, `/apk` (so people can install the app from the
 host) and `/name` (name suggestions).
 
 ## What isn't done yet
 
-- Messages aren't signed per sender yet, so a party member could pretend to be another member. Signed profiles,
-  end-to-end private messages and moderation come with chat.
+- Chat goes through the host, which stamps each message with who sent it, so members can't pretend to be each
+  other. But the host itself is trusted: messages aren't signed per sender yet, and there are no private messages
+  yet (they'll be end-to-end encrypted). Chat lives only in the host's memory and ends with the party.
 - The nearby list shows a party's name, its host's name and how many people are there to anyone on the network.
 - No analytics or crash reports are sent anywhere, ever.
 

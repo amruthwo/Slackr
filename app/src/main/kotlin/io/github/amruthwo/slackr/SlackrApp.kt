@@ -11,5 +11,6 @@ class SlackrApp : Application() {
         Identity.init(this)
         Me.init(this)
         io.github.amruthwo.slackr.party.LocalMedia.init(this)
+        io.github.amruthwo.slackr.party.Library.init(this)
     }
 }
