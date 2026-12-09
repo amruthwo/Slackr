@@ -634,6 +634,8 @@ $('#play-btn').addEventListener('click', (e) => {
   cmd(state && (state.playing || state.waiting) ? 'PAUSE' : 'PLAY');
   showControls();
 });
+$('#prev-btn').innerHTML = svg('prev');
+$('#next-btn').innerHTML = svg('next');
 $('#next-btn').addEventListener('click', (e) => { e.stopPropagation(); userStart(); cmd('NEXT'); showControls(); });
 $('#prev-btn').addEventListener('click', (e) => { e.stopPropagation(); userStart(); cmd('PREVIOUS'); showControls(); });
 const seek = $('#seek');
