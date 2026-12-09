@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import io.github.amruthwo.slackr.core.ProfileColor
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Small persistent settings. Everything here stays on this device (backups are off). */
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    fun init(context: Context) {
+        sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        _themeMode.value = sp.getString("themeMode", null)
+            ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+        _showStats.value = sp.getBoolean("showStats", false)
+    }
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeMode: StateFlow<ThemeMode> = _themeMode
+    fun setThemeMode(mode: ThemeMode) {
+        sp.edit { putString("themeMode", mode.name) }
+        _themeMode.value = mode
+    }
+
+    /** The first-run profile sheet has been saved. */
+    var profileSetUp: Boolean
+        get() = sp.getBoolean("profileSetUp", false)
+        set(v) = sp.edit { putBoolean("profileSetUp", v) }
+
+    var profileName: String?
+        get() = sp.getString("profileName", null)
+        set(v) = sp.edit { putString("profileName", v) }
+
+    var profileEmoji: String?
+        get() = sp.getString("profileEmoji", null)
+        set(v) = sp.edit { putString("profileEmoji", v) }
+
+    var profileColor: ProfileColor?
+        get() = sp.getString("profileColor", null)?.let { runCatching { ProfileColor.valueOf(it) }.getOrNull() }
+        set(v) = sp.edit { putString("profileColor", v?.name) }
+
+    var photoHash: String?
+        get() = sp.getString("photoHash", null)
+        set(v) = sp.edit { putString("photoHash", v) }
+
+    /** Learned delay between play() and sound, ms (SyncedPlayer). */
+    var startLatencyMs: Float
+        get() = sp.getFloat("startLatencyMs", 80f)
+        set(v) = sp.edit { putFloat("startLatencyMs", v) }
+
+    /** Host the hotspot on 5 GHz (faster; some old phones can't see it). */
+    var hotspot5Ghz: Boolean
+        get() = sp.getBoolean("hotspot5Ghz", true)
+        set(v) = sp.edit { putBoolean("hotspot5Ghz", v) }
+
+    /** Show the stats-for-nerds overlay on the video (Settings, or hold the video for 5 seconds). */
+    private val _showStats = MutableStateFlow(false)
+    val showStats: StateFlow<Boolean> = _showStats
+    fun setShowStats(on: Boolean) {
+        sp.edit { putBoolean("showStats", on) }
+        _showStats.value = on
+    }
+
+    /** The parties this phone made, as JSON (each keeps its hotspot name and passphrase). */
+    var meshesJson: String?
+        get() = sp.getString("meshes", null)
+        set(v) = sp.edit { putString("meshes", v) }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand colors (brand_blue etc.) are generated from gradle.properties. -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- The window behind Compose, matching the theme background (night version in values-night). -->
+    <color name="window_background">#F6FAFE</color>
+</resources>

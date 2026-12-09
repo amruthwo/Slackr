@@ -1,0 +1,96 @@
+<p align="center"><img src="fastlane/metadata/android/en-US/images/icon.png" width="160" alt="Slackr"></p>
+
+<h1 align="center">Slackr</h1>
+
+<p align="center">Watch videos together, in sync, with the people around you. No internet, no accounts.</p>
+
+<p align="center">
+  <a href="https://github.com/amruthwo/Slackr/releases/latest"><img src="https://img.shields.io/github/v/release/amruthwo/Slackr?include_prereleases" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-10%2B-3ddc84" alt="Android 10+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a>
+</p>
+
+## What is it?
+
+Slackr is a watch party for people in the same room, office or bus. Everyone adds videos to a shared
+playlist, playback stays in sync to within a frame on every screen, and a chat runs beside the video.
+
+It runs peer to peer: Android phones host the Wi-Fi and pass videos along, and iPhones and laptops join from a
+browser. There's no server, no cloud and no account; nothing leaves the group.
+
+**Status:** early. Watching together works (Phase 2): host a hotspot or use your Wi-Fi, invite by QR code,
+build a shared playlist and watch in sync, on Android and in the browser. Chat, the mesh and moderation come
+next. The plan is in [SPEC.md](SPEC.md) §15.
+
+## Features
+
+**🙂 Profiles (now)**
+- A quirky, workplace-safe default name with a matching emoji ("Caffeinated Capybara ☕"), and 🎲 to roll another.
+- Pick an emoji, a color and an optional photo. Change it any time from your avatar.
+- Every phone has its own key pair, kept in the Android Keystore; profiles show a short key fingerprint.
+- Light and dark themes, following the system or your choice.
+
+**🎬 Watch together (now)**
+- **Start a watch party** on a phone: it makes its own Wi-Fi hotspot (no internet needed), or uses the Wi-Fi it's on.
+- **Invite by QR code.** Android phones scan one code and join the Wi-Fi and the party in one go. iPhones and
+  laptops scan the Wi-Fi code, then a second code that opens the party in the browser.
+- **A community playlist.** Anyone adds videos or whole folders from their phone; they stream from that phone,
+  nothing is copied. Everyone can play, pause, skip, seek, reorder, loop and shuffle.
+- **Tight sync**, from [Road Trip Hero](https://github.com/amruthwo/RoadTripHero): the host keeps time, every
+  screen starts on the same frame and stays there with tiny speed nudges. Two browsers on a test machine
+  stayed within a few ms of each other.
+- **Plays everywhere.** Videos some devices can't play (MKV, HEVC, 4K…) get a one-tap "Convert for everyone"
+  to a 720p MP4, made on the phone. Your original isn't touched.
+- **📊 Stats for nerds** on the video: clock offset and round trip, sync error with a sparkline, speed,
+  learned latencies, buffer, resolution, dropped frames and the route the video takes.
+
+**💬 Chat**: group chat beside the video, end-to-end encrypted DMs, live reactions and timestamp chips.
+
+**🕸️ Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
+
+**🛡️ Moderation**: open mode where everyone drives, or moderated mode with suggestions, mutes and approvals.
+
+**⬇️ Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
+
+**🔒 Privacy**: no analytics, no crash reporting, no cloud backups. Links between phones are encrypted.
+
+## Install
+
+| APK | For | Includes |
+|---|---|---|
+| `Slackr-x.y.z-arm64.apk` | Nearly every modern phone | Everything |
+| `Slackr-x.y.z-armv7.apk` | Older 32-bit phones | Everything |
+| `Slackr-x.y.z-x86_64.apk` | Emulators, Chromebooks | Everything |
+| `Slackr-x.y.z-lite.apk` | Any phone | Everything except link downloads; installs alongside the full app |
+
+Download from [Releases](https://github.com/amruthwo/Slackr/releases). Slackr updates itself from GitHub, or
+from a nearby phone with no internet.
+
+**Automatic updates:** add Slackr to [Obtainium](https://github.com/ImranR98/Obtainium):
+
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/amruthwo/Slackr"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54"></a>
+
+**iPhone, iPad and laptops:** nothing to install. Join the Wi-Fi, scan the second QR code, and the party opens
+in the browser. On iPhone, Add to Home Screen makes it feel like an app.
+
+## Build
+
+```sh
+./gradlew :core:test :app:assembleDebug
+```
+
+- `core`: plain Kotlin (protocol, identity, names, sync), unit-tested on the JVM.
+- `app`: the Android app. Flavors: `full` (per-CPU APKs, link downloads) and `lite` (one APK, F-Droid friendly).
+- Release signing reads `keystore.properties` or `SLACKR_KEYSTORE_*` environment variables; without them,
+  release builds use the shared debug key.
+- Try the web client without a phone: `tools/make-demo-videos.sh`, then `./gradlew :app:generateWebBrand
+  :core:demoHost` runs a host with demo videos on this computer; open the printed link. `tools/webtest/sync_test.py
+  <link> <folder>` joins with two headless Chromiums and measures how far apart they play.
+- Renaming the app is one file: see [docs/REBRANDING.md](docs/REBRANDING.md). Icons come from `Slackr.svg`
+  via `tools/make-icons.sh`.
+
+Slackr is for people's own devices and videos; respect the terms of the sites you download from.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

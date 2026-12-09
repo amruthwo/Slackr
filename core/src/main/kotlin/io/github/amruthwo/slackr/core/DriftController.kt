@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr.core
+
+import kotlin.math.abs
+
+/**
+ * Decides how to correct a player that is out of step with where the sequencer says it should be.
+ *
+ * Small errors are fixed by nudging playback speed (pitch-corrected, so it is inaudible at
+ * a few percent). Large errors are fixed with a seek. Because seeks on slow
+ * devices land late, we learn how late they land and aim ahead by that much.
+ *
+ * Targets: devices playing aloud in the same room must stay within ~20 ms of each other or
+ * the audio sounds like an echo.
+ */
+class DriftController(
+    /** Stop correcting once the error is back within this. */
+    private val deadbandMs: Double = 5.0,
+    /** Start correcting once the error exceeds this (hysteresis above the deadband). */
+    private val engageMs: Double = 15.0,
+    /** Above this, use the faster correction rate; drop back below [fastExitMs]. */
+    private val fastEnterMs: Double = 120.0,
+    private val fastExitMs: Double = 60.0,
+    private val gentleDelta: Double = 0.015,
+    private val fastDelta: Double = 0.04,
+    /** Beyond this, seek instead of changing speed. */
+    private val seekThresholdMs: Double = 400.0,
+    /** After a seek, ignore errors this long while the decoder settles. */
+    private val seekSettleMs: Long = 1500,
+) {
+    sealed interface Action {
+        data class SetSpeed(val speed: Float) : Action
+        data class Seek(val positionMs: Long) : Action
+        data object None : Action
+    }
+
+    /** Learned: how far behind the target a seek tends to land (ms). */
+    var seekLatencyMs: Double = 250.0
+        private set
+
+    // Every speed change costs a little audio smoothness, so we use a few fixed rates and
+    // change them as rarely as possible: at most "start correcting", "go faster", "stop".
+    private var direction = 0 // -1 slowing down, +1 speeding up, 0 normal
+    private var fast = false
+    private var currentSpeed = 1.0f
+    private var lastSeekAtMs = Long.MIN_VALUE / 2
+    private var pendingSeekLearn = false
+
+    /**
+     * @param errorMs actual minus expected position; positive means this device is ahead.
+     * @param expectedMs where the device should be right now.
+     * @param nowMs a monotonic clock for settle timing.
+     */
+    fun update(errorMs: Double, expectedMs: Long, nowMs: Long): Action {
+        if (nowMs - lastSeekAtMs < seekSettleMs) return Action.None
+
+        if (pendingSeekLearn) {
+            // Positive error after the settle window means we overshot the aim; negative means we were still late.
+            pendingSeekLearn = false
+            seekLatencyMs = (seekLatencyMs - 0.5 * errorMs).coerceIn(0.0, 2000.0)
+        }
+
+        val mag = abs(errorMs)
+        if (mag > seekThresholdMs) {
+            lastSeekAtMs = nowMs
+            pendingSeekLearn = true
+            direction = 0
+            fast = false
+            currentSpeed = 1.0f
+            return Action.Seek(expectedMs + seekLatencyMs.toLong())
+        }
+
+        val wanted = if (errorMs > 0) -1 else 1 // ahead -> slow down
+        if (direction == 0) {
+            if (mag > engageMs) { direction = wanted; fast = mag > fastEnterMs }
+        } else if (mag < deadbandMs || wanted != direction) {
+            // Close enough, or overshot: back to normal speed.
+            direction = 0
+            fast = false
+        } else if (fast && mag < fastExitMs) {
+            fast = false
+        } else if (!fast && mag > fastEnterMs) {
+            fast = true
+        }
+
+        val target = if (direction == 0) 1.0f
+        else (1.0 + direction * if (fast) fastDelta else gentleDelta).toFloat()
+        return if (target != currentSpeed) {
+            currentSpeed = target
+            Action.SetSpeed(target)
+        } else Action.None
+    }
+
+    /** Call when playback is (re)started or the media changes, so stale correction state is dropped. */
+    fun reset(nowMs: Long, settle: Boolean = true) {
+        direction = 0
+        fast = false
+        currentSpeed = 1.0f
+        pendingSeekLearn = false
+        lastSeekAtMs = if (settle) nowMs else Long.MIN_VALUE / 2
+    }
+}

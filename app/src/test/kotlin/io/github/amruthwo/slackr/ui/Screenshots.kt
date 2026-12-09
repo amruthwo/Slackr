@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr.ui
+
+import android.app.Application
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.amruthwo.slackr.Prefs
+import io.github.amruthwo.slackr.ThemeMode
+import io.github.amruthwo.slackr.core.Cmd
+import io.github.amruthwo.slackr.core.Contributor
+import io.github.amruthwo.slackr.core.Invite
+import io.github.amruthwo.slackr.core.Item
+import io.github.amruthwo.slackr.core.Member
+import io.github.amruthwo.slackr.core.MeshInfo
+import io.github.amruthwo.slackr.core.NodeStats
+import io.github.amruthwo.slackr.core.PlaybackState
+import io.github.amruthwo.slackr.core.PlaylistState
+import io.github.amruthwo.slackr.core.Profile
+import io.github.amruthwo.slackr.core.ProfileColor
+import io.github.amruthwo.slackr.core.WifiCredentials
+import io.github.amruthwo.slackr.core.party.ClockInfo
+import io.github.amruthwo.slackr.core.party.LinkStatus
+import io.github.amruthwo.slackr.core.party.Party
+import io.github.amruthwo.slackr.party.Hotspot
+import io.github.amruthwo.slackr.player.SyncedPlayer
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Just enough app for screenshots: no keystore identity, no party service. */
+class ScreenshotApp : Application() {
+    override fun onCreate() { super.onCreate(); Prefs.init(this) }
+}
+
+/**
+ * Draws the app's screens with demo content (SPEC §17) into build/screenshots, light and dark, phone and
+ * tablet. For reviewing the UI without a device; nothing is compared.
+ *   ./gradlew :app:testFullDebugUnitTest --tests '*Screenshots*'
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = ScreenshotApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+class Screenshots {
+    private val out = File(System.getProperty("slackr.screenshots") ?: "build/screenshots")
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        for (dark in listOf(false, true)) {
+            File(out, "$name-${if (dark) "dark" else "light"}.png").also { it.parentFile.mkdirs() }.let { f ->
+                captureRoboImage(f) {
+                    SlackrTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT) { Surface(Modifier.fillMaxSize()) { content() } }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ demo content
+
+    private val me = Profile("me", "Caffeinated Capybara", "☕", ProfileColor.GREEN)
+    private val people = listOf(
+        Member(Profile("host", "Spicy Walrus", "🦭", ProfileColor.BLUE), isHost = true, hops = 0),
+        Member(me, stats = NodeStats(syncErrorMs = 3.2, clockRttMs = 4.1)),
+        Member(Profile("w1", "Timezone Goldfish", "🌍", ProfileColor.YELLOW, isWeb = true), stats = NodeStats(syncErrorMs = -6.0)),
+        Member(Profile("a2", "Synergy Llama", "🦙", ProfileColor.RED), stats = NodeStats(syncErrorMs = 41.0)),
+        Member(Profile("a3", "Offsite Jellyfish", "🪼", ProfileColor.SLATE), stats = NodeStats(buffering = true)),
+        Member(Profile("w2", "Mint Okapi", "🍵", ProfileColor.SAND, isWeb = true), stats = NodeStats(watching = false)),
+    )
+
+    private fun item(n: Int, title: String, ms: Long, by: Profile) = Item(
+        "i$n", "h$n", title, ms, ms * 312, 1280, 720, "video/avc", "audio/mp4a-latm", "video/mp4", Contributor(by.nodeId, by.name), sources = listOf(by.nodeId),
+    )
+
+    private val items = listOf(
+        item(1, "Demo Day", 90_000, people[0].profile),
+        item(2, "Quarterly Vibes", 3_725_000, me),
+        item(3, "Synergy Llama Live: the all-hands that went too far", 45_000, people[3].profile),
+        item(4, "Offsite Bloopers", 30_000, people[0].profile),
+    )
+
+    private fun loadThumbs() {
+        val names = listOf("demo-day", "quarterly-vibes", "synergy-llama-live", "offsite-bloopers")
+        names.forEachIndexed { i, n ->
+            javaClass.getResourceAsStream("/demo/$n.jpg")?.use { thumbCache.put("h${i + 1}", BitmapFactory.decodeStream(it)) }
+        }
+    }
+
+    private class FakeParty(
+        override val isHost: Boolean,
+        me: Profile,
+        playlist: PlaylistState,
+        state: PlaybackState,
+        roster: List<Member>,
+        status: LinkStatus = LinkStatus.CONNECTED,
+    ) : Party {
+        override val me = MutableStateFlow(me)
+        override val mesh = MutableStateFlow<MeshInfo?>(MeshInfo("m", "Friday Films"))
+        override val playlist = MutableStateFlow(playlist)
+        override val state = MutableStateFlow(state)
+        override val roster = MutableStateFlow(roster)
+        override val status = MutableStateFlow(status)
+        override val problem = MutableStateFlow<String?>(null)
+        override val httpPort = 0
+        override fun meshNow(): Long? = 1_000_000_000L
+        override fun clockInfo() = ClockInfo(true, 9_406_323_000_000L, 4_100_000L, 40)
+        override fun mediaUrl(contentHash: String): String? = null
+        override val hostAddress = "192.168.49.1"
+        override fun command(cmd: Cmd) {}
+        override fun ready(itemId: String) {}
+        override fun reportStats(stats: NodeStats) {}
+        override fun updateProfile(profile: Profile) {}
+        override fun stop() {}
+    }
+
+    private fun demoParty(empty: Boolean = false, waiting: Boolean = false, playing: Boolean = false) = FakeParty(
+        isHost = false, me = me,
+        playlist = if (empty) PlaylistState() else PlaylistState(1, 7, items, 0, unavailable = listOf("i4")),
+        state = if (empty) PlaybackState() else PlaybackState(1, 3, "i1", "h1", 90_000, playing = playing || waiting,
+            anchorMeshNs = 1_000_000_000L, anchorPositionMs = 31_000, waiting = waiting),
+        roster = if (empty) people.take(2) else people,
+    )
+
+    // ------------------------------------------------------------------ screens
+
+    @Test fun welcome() = shot("01-welcome") { WelcomeScreen(me, onDone = {}) }
+
+    @Test fun home() = shot("02-home") { HomeScreen(me, onProfile = {}, onSettings = {}, onStart = {}, onJoin = {}) }
+
+    @Test fun start() = shot("03-start-sheet") { Sheet { StartSheet(onStarted = {}, Modifier.padding(24.dp)) } }
+
+    @Test fun join() = shot("04-join") { JoinScreen(onBack = {}, onJoined = {}) }
+
+    @Test fun party() { loadThumbs(); shot("05-party") { PartyScreen(demoParty(), onLeft = {}) } }
+
+    @Test fun partyEmpty() = shot("06-party-empty") { PartyScreen(demoParty(empty = true), onLeft = {}) }
+
+    // (No "waiting" shot: its looping spinner never lets the test go idle.)
+
+    @Test fun stats() {
+        loadThumbs()
+        val st = SyncedPlayer.Stats(4.6, 1f, false, 16_400, 212.0, 95.0, 1280, 720, 3,
+            List(50) { i -> if (i < 6) null else 40 * Math.exp(-i / 10.0) * Math.cos(i / 2.5) + (i % 3) - 1.0 })
+        shot("08-stats") {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+                thumbCache.get("h1")?.let {
+                    androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxSize())
+                }
+                StatsOverlay(demoParty(playing = true), st, Modifier.padding(8.dp).padding(end = 44.dp))
+            }
+        }
+    }
+
+    @Test fun inviteApp() = shot("09-invite-app") { Sheet { InviteContent(invite, wifi, Hotspot.State.On(wifi, "5 GHz", 3), 0) {} } }
+
+    @Test fun inviteWeb() = shot("10-invite-web") { Sheet { InviteContent(invite, wifi, Hotspot.State.On(wifi, "5 GHz", 3), 1) {} } }
+
+    @Test fun inviteLan() = shot("11-invite-lan") {
+        Sheet { InviteContent(Invite("m", "k", "Friday Films", host = "192.168.1.20"), null, null, 1) {} }
+    }
+
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun partyLandscape() { loadThumbs(); shot("12-party-landscape") { PartyScreen(demoParty(), onLeft = {}) } }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-xhdpi")
+    @Test fun partyTablet() { loadThumbs(); shot("13-party-tablet") { PartyScreen(demoParty(), onLeft = {}) } }
+
+    @Test fun settings() = shot("14-settings") { SettingsScreen(me, onBack = {}, onEditProfile = {}) }
+
+    private val wifi = WifiCredentials("DIRECT-sl-Slackr-Maple", "otter-river-pickle")
+    private val invite = Invite("abcdefghijklmnopqrstuvwxyz", "k".repeat(43), "Friday Films", wifi.ssid, wifi.passphrase, "192.168.49.1")
+
+    /** Looks like a bottom sheet (real sheets are separate windows, which a screenshot of the view can't see). */
+    @Composable
+    private fun Sheet(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
+            Surface(
+                Modifier.fillMaxWidth().align(androidx.compose.ui.Alignment.BottomCenter),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) { Column(Modifier.padding(top = 24.dp)) { content() } }
+        }
+    }
+
+}
+

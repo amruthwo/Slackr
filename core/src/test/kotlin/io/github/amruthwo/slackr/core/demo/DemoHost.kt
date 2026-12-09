@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr.core.demo
+
+import io.github.amruthwo.slackr.core.Cmd
+import io.github.amruthwo.slackr.core.CmdAction
+import io.github.amruthwo.slackr.core.Contributor
+import io.github.amruthwo.slackr.core.Item
+import io.github.amruthwo.slackr.core.Mesh
+import io.github.amruthwo.slackr.core.Names
+import io.github.amruthwo.slackr.core.NodeKeys
+import io.github.amruthwo.slackr.core.PeerBuild
+import io.github.amruthwo.slackr.core.Profile
+import io.github.amruthwo.slackr.core.ProfileColor
+import io.github.amruthwo.slackr.core.net.CachePolicy
+import io.github.amruthwo.slackr.core.net.Source
+import io.github.amruthwo.slackr.core.Invite
+import io.github.amruthwo.slackr.core.party.NodePorts
+import io.github.amruthwo.slackr.core.party.PartyHost
+import io.github.amruthwo.slackr.core.party.Platform
+import io.github.amruthwo.slackr.core.sha256
+import io.github.amruthwo.slackr.core.toHex
+import java.io.File
+import java.io.FileInputStream
+import java.util.UUID
+
+/**
+ * A headless host on a computer: the same PartyHost the phone runs, with demo videos, for testing the web
+ * client in a browser (and for screenshots). Run with `./gradlew :core:demoHost` (see tools/webtest).
+ * Arguments: <media dir> <web dir>... ; prints the join link and everyone's sync numbers.
+ */
+fun main(args: Array<String>) {
+    val mediaDir = File(args.getOrElse(0) { "build/demo-media" })
+    val webDirs = args.drop(1).map(::File)
+    val files = mutableMapOf<String, File>()
+    val thumbs = mutableMapOf<String, ByteArray>()
+    val platform = object : Platform {
+        override fun nowNs() = System.nanoTime()
+        override fun localMedia(contentHash: String) = files[contentHash]?.let { f ->
+            val mime = if (f.name.endsWith(".mkv")) "video/x-matroska" else "video/mp4"
+            Source(f.length(), mime, CachePolicy.REVALIDATE, avgBytesPerSec = 400_000) { off -> FileInputStream(f).also { it.channel.position(off) } }
+        }
+        override fun thumbnail(contentHash: String) = thumbs[contentHash]?.let { Source.bytes(it, "image/jpeg", CachePolicy.LONG) }
+        override fun webAsset(path: String): Source? {
+            for (d in webDirs) {
+                val f = File(d, path)
+                if (f.isFile) return Source(f.length(), "", open = { off -> FileInputStream(f).also { it.channel.position(off) } })
+            }
+            return null
+        }
+        override val build = PeerBuild("demo", "0.2.0", 2, "full")
+        override fun log(text: String) = println("[log] $text")
+    }
+
+    val me = Profile(NodeKeys.generate().nodeId, "Spicy Walrus", "🦭", ProfileColor.GREEN)
+    val mesh = Mesh.create("Friday Films", me.nodeId, System.currentTimeMillis())
+    val host = PartyHost(platform, me, mesh, NodePorts(), announce = false, watching = false)
+    host.start()
+
+    // Pretend two other phones are here with their own videos (the demo host serves them all).
+    val contributors = listOf(Contributor(me.nodeId, me.name), Contributor("demo-mint-okapi", "Mint Okapi"))
+    for ((i, f) in mediaDir.listFiles()!!.filter { it.extension in setOf("mp4", "mkv") }.sortedBy { it.name }.withIndex()) {
+        val hash = f.inputStream().use { inp -> java.security.MessageDigest.getInstance("SHA-256").let { md ->
+            val buf = ByteArray(1 shl 20); while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }; md.digest().toHex() } }
+        files[hash] = f
+        val probe = ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height",
+            "-of", "default=nw=1", f.path).redirectErrorStream(true).start().inputStream.bufferedReader().readText()
+        fun field(name: String) = Regex("^$name=(.*)$", RegexOption.MULTILINE).findAll(probe).map { it.groupValues[1] }.toList()
+        val codecs = field("codec_name")
+        val video = mapOf("h264" to "video/avc", "vp9" to "video/x-vnd.on2.vp9")[codecs.getOrNull(0)] ?: codecs.getOrNull(0).orEmpty()
+        val audio = mapOf("aac" to "audio/mp4a-latm", "opus" to "audio/opus")[codecs.getOrNull(1)] ?: codecs.getOrNull(1).orEmpty()
+        val thumb = File.createTempFile("thumb", ".jpg")
+        ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-ss", "3", "-i", f.path, "-frames:v", "1", "-vf", "scale=320:-1", thumb.path).start().waitFor()
+        thumbs[hash] = thumb.readBytes()
+        val c = contributors[i % contributors.size]
+        host.command(Cmd(CmdAction.ADD, item = Item(UUID.randomUUID().toString(), hash, f.nameWithoutExtension,
+            ((field("duration").firstOrNull()?.toDoubleOrNull() ?: 0.0) * 1000).toLong(), f.length(),
+            field("width").firstOrNull()?.toIntOrNull() ?: 0, field("height").firstOrNull()?.toIntOrNull() ?: 0,
+            video, audio, if (f.extension == "mkv") "video/x-matroska" else "video/mp4", c)))
+    }
+    val invite = Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "127.0.0.1")
+    println("JOIN ${invite.webUrl()}")
+    println("names: ${Names.random().name}")
+    while (true) {
+        Thread.sleep(2_000)
+        val s = host.state.value
+        val pos = s.positionAt(host.meshNow())
+        val people = host.roster.value.filter { !it.isHost }.joinToString("  ") { m ->
+            val st = m.stats
+            "${m.profile.name}: " + if (st == null) "-" else "err=${"%.0f".format(st.syncErrorMs)}ms rtt=${"%.1f".format(st.clockRttMs)} speed=${st.speed} buf=${st.buffering} watching=${st.watching}"
+        }
+        println("[state] epoch=${s.epoch} playing=${s.playing} waiting=${s.waiting} pos=${pos}ms | $people")
+    }
+}

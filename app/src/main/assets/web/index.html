@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slackr</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slackr">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6fafe" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1417" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/brand.css?v={{V}}">
+<link rel="stylesheet" href="/style.css?v={{V}}">
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <img src="/icons/favicon.svg" alt="" class="logo">
+    <div class="bar-title">
+      <div id="party-name">Slackr</div>
+      <div id="link-status" class="muted">Connecting…</div>
+    </div>
+    <button id="me-btn" class="avatar-btn" aria-label="Your profile"></button>
+  </header>
+
+  <main id="main">
+    <section id="stage">
+      <video id="video" playsinline webkit-playsinline preload="auto"></video>
+      <div id="stage-msg" class="stage-msg"></div>
+      <button id="start-btn" class="start hidden">Tap to watch</button>
+      <div id="controls" class="controls">
+        <div class="seek-row">
+          <button id="prev-btn" class="ctl" aria-label="Previous"></button>
+          <button id="play-btn" class="ctl play" aria-label="Play"></button>
+          <button id="next-btn" class="ctl" aria-label="Next"></button>
+          <span id="pos">0:00</span>
+          <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+          <span id="dur">0:00</span>
+        </div>
+      </div>
+      <div id="stats" class="hidden"></div>
+    </section>
+
+    <section id="panel">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="next" role="tab">Up next</button>
+        <button class="tab" data-tab="people" role="tab">People</button>
+      </nav>
+      <div id="tab-next" class="tab-body"></div>
+      <div id="tab-people" class="tab-body hidden"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="profile-dlg">
+  <form method="dialog" id="profile-form">
+    <h2 id="profile-title">Join the watch party</h2>
+    <p class="muted" id="profile-sub">Here's a name to start with. Keep it, roll the dice, or make it yours.</p>
+    <div class="profile-preview"><div id="pf-avatar" class="avatar xl"></div></div>
+    <label class="field">
+      <span>Your name</span>
+      <span class="field-row">
+        <input id="pf-name" maxlength="32" autocomplete="off" autocorrect="off" spellcheck="false" required>
+        <button type="button" id="pf-roll" class="icon-btn" aria-label="Roll a random name">🎲</button>
+      </span>
+    </label>
+    <div class="section-label">Emoji</div>
+    <div id="pf-emoji" class="emoji-grid"></div>
+    <div class="section-label">Color</div>
+    <div id="pf-colors" class="color-row"></div>
+    <label class="switch-row" id="pf-stats-row"><span>Stats for nerds<small>Or hold the video for 5 seconds</small></span>
+      <input type="checkbox" id="pf-stats" role="switch"></label>
+    <button id="pf-save" class="primary" value="save">Let's go</button>
+  </form>
+</dialog>
+
+<div id="a2hs" class="hint hidden">
+  <span>Tip: tap <b>Share</b>, then <b>Add to Home Screen</b>, for a full-screen app.</span>
+  <button id="a2hs-close" class="icon-btn" aria-label="Close">✕</button>
+</div>
+
+<script src="/app.js?v={{V}}"></script>
+</body>
+</html>

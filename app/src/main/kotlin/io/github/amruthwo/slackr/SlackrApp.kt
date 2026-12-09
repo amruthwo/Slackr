@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr
+
+import android.app.Application
+import io.github.amruthwo.slackr.identity.Identity
+
+class SlackrApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+        Identity.init(this)
+        Me.init(this)
+        io.github.amruthwo.slackr.party.LocalMedia.init(this)
+    }
+}

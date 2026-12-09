@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+keystore.properties
+*.keystore
+*.jks
+!app/debug.keystore
+__pycache__/
+*.jks
+github-input-needed.md
+keystore/
