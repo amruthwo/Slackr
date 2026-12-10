@@ -24,15 +24,26 @@ the browser. Parties can be open or moderated, and a joined phone can extend the
 for people out of the host's range. If the host leaves, another phone takes over and the video keeps playing.
 Between videos (or during them) there's Trivial Dispute, a trivia game. Downloads come next.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="24%" alt="Home">
+  <img src="docs/screenshots/party.png" width="24%" alt="A watch party: the video, the tabs and the chat">
+  <img src="docs/screenshots/game.png" width="24%" alt="Trivial Dispute: the answer revealed">
+  <img src="docs/screenshots/tour.png" width="24%" alt="The welcome tour">
+</p>
+<p align="center">
+  <img src="docs/screenshots/landscape.png" width="60%" alt="Full screen, with the chat bubble">
+  <img src="docs/screenshots/browser.png" width="19%" alt="An iPhone or laptop joins from the browser">
+</p>
+
 ## Features
 
-**🙂 Profiles (now)**
-- A quirky, workplace-safe default name with a matching emoji ("Caffeinated Capybara ☕"), and 🎲 to roll another.
+**Profiles (now)**
+- A quirky, workplace-safe default name with a matching emoji ("Caffeinated Capybara"), and a dice button to roll another.
 - Pick an emoji, a color and an optional photo. Change it any time from your avatar.
 - Every phone has its own key pair, kept in the Android Keystore; profiles show a short key fingerprint.
 - Light and dark themes, following the system or your choice.
 
-**🎬 Watch together (now)**
+**Watch together (now)**
 - **Start a watch party** on a phone: it makes its own Wi-Fi hotspot (no internet needed), or uses the Wi-Fi it's on.
 - **Invite by QR code.** Android phones scan one code and join the Wi-Fi and the party in one go. iPhones and
   laptops scan the Wi-Fi code, then a second code that opens the party in the browser.
@@ -43,7 +54,7 @@ Between videos (or during them) there's Trivial Dispute, a trivia game. Download
   stayed within a few ms of each other.
 - **Plays everywhere.** Videos some devices can't play (MKV, HEVC, 4K…) get a one-tap "Convert for everyone"
   to a 720p MP4, made on the phone. Your original isn't touched.
-- **📊 Stats for nerds** on the video: clock offset and round trip, sync error with a sparkline, speed,
+- **Stats for nerds** on the video: clock offset and round trip, sync error with a sparkline, speed,
   learned latencies, buffer, resolution, dropped frames and the route the video takes.
 - **Full screen** when you turn the phone sideways: chat becomes a bubble you can drag anywhere (or onto the ✕
   to put it away; swipe its window right to close it), and live reactions tuck behind a handle at the lower left.
@@ -53,20 +64,20 @@ Between videos (or during them) there's Trivial Dispute, a trivia game. Download
   reconnects by itself, with no new QR code. The host can bookmark moments to come back to after a break.
 - **Ask to join:** on the same Wi-Fi, someone without the QR code can knock; the host compares two emoji and
   lets them in.
-- **📚 Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
+- **Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
   every party and tap to add to Up next.
 - **A welcome tour**, which you can replay from Settings.
 - **Material 3 Expressive look:** button-group tabs in the four brand colors (Chat, Up next, Library, Games) that
   grow and change shape when chosen, a shape-morphing hero on Home, a wavy progress bar while playing, bouncy
   buttons and the cast of Slacklings. The browser client matches.
 
-**💬 Chat**: group chat beside the video with pictures and GIFs, replies, reactions, live reactions floating over
+**Chat**: group chat beside the video with pictures and GIFs, replies, reactions, live reactions floating over
 the video, and `@1:23` timestamps that jump everyone to that moment. Private messages are end-to-end encrypted: the
 host passes them on but can't read them, and a safety code on both screens shows nobody's in between.
 
-**🕸️ Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
+**Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
 
-**🧠 Trivial Dispute (now)**: trivia night, where everyone answers on their own screen on one countdown. Vote on a
+**Trivial Dispute (now)**: trivia night, where everyone answers on their own screen on one countdown. Vote on a
 category each round (three on offer, or a bit of everything); questions go from easy to hard, harder ones are worth
 more, quick answers earn a bonus and the final round counts double. A game-show announcer with opinions, a cast of
 characters who cheer and facepalm along with you, streaks, a race between rounds, awards for everyone (including
@@ -75,13 +86,13 @@ midnight.
 About 5,000 questions from the Open Trivia Database, on the phone, so it works offline. The video keeps playing,
 and nobody has to play.
 
-**🛡️ Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
+**Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
 moderators run the playlist. Moderators can mute (60 s, 5 min or until lifted), remove and ban people, pin a
 message and turn on slow mode; the host can also make new joiners wait to be let in.
 
-**⬇️ Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
+**Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 
-**🔒 Privacy**: no analytics, no crash reporting, no cloud backups. Every link between phones and browsers is
+**Privacy**: no analytics, no crash reporting, no cloud backups. Every link between phones and browsers is
 encrypted with the party's key, which only the invite carries; see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Install

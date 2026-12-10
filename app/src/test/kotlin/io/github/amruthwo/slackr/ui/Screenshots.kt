@@ -76,11 +76,11 @@ class Screenshots {
 
     private val me = Profile("me", "Caffeinated Capybara", "☕", ProfileColor.GREEN)
     private val people = listOf(
-        Member(Profile("host", "Spicy Walrus", "🦭", ProfileColor.BLUE), isHost = true, hops = 0),
+        Member(Profile("host", "Spicy Walrus", "🐳", ProfileColor.BLUE), isHost = true, hops = 0),
         Member(me, stats = NodeStats(syncErrorMs = 3.2, clockRttMs = 4.1)),
         Member(Profile("w1", "Timezone Goldfish", "🌍", ProfileColor.YELLOW, isWeb = true), stats = NodeStats(syncErrorMs = -6.0)),
-        Member(Profile("a2", "Synergy Llama", "🦙", ProfileColor.RED), stats = NodeStats(syncErrorMs = 41.0)),
-        Member(Profile("a3", "Offsite Jellyfish", "🪼", ProfileColor.SLATE), stats = NodeStats(buffering = true)),
+        Member(Profile("a2", "Synergy Octopus", "🐙", ProfileColor.RED), stats = NodeStats(syncErrorMs = 41.0)),
+        Member(Profile("a3", "Offsite Penguin", "🐧", ProfileColor.SLATE), stats = NodeStats(buffering = true)),
         Member(Profile("w2", "Mint Okapi", "🍵", ProfileColor.SAND, isWeb = true), stats = NodeStats(watching = false)),
     )
 
