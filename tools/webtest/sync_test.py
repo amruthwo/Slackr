@@ -58,7 +58,7 @@ try:
     time.sleep(1.2)
     phone.screenshot(f"{out}/3-phone-stats.png")
     phone.js("setStats(true)")
-    phone.js("document.querySelector('.tab[data-tab=people]').click()")
+    phone.js("$('#people-strip').click()")
     time.sleep(0.3)
     phone.screenshot(f"{out}/4-phone-people.png")
     laptop.screenshot(f"{out}/5-laptop.png")

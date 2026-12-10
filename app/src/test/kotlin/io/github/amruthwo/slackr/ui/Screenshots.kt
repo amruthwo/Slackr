@@ -209,6 +209,17 @@ class Screenshots {
             daily = io.github.amruthwo.slackr.core.Daily("2026-12-09", mapOf("me" to 2140, "a2" to 1990, "host" to 1630, "w1" to 300), mapOf("me" to 1), gameNames))))
     }
 
+    @Test fun toolbar() = shot("19-toolbar") {
+        Column(Modifier.padding(16.dp)) {
+            for (sel in 0..3) TabGroup(listOf(
+                TabEntry(Glyphs.Chat, "Chat", BrandColors.Blue, if (sel != 0) "3" else null),
+                TabEntry(Glyphs.Queue, "Up next", BrandColors.Red),
+                TabEntry(Glyphs.Library, "Library", BrandColors.Yellow),
+                TabEntry(Glyphs.Gamepad, "Games", BrandColors.Green, if (sel != 3) "" else null),
+            ), sel, {}, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        }
+    }
+
     @Test fun welcome() = shot("01-welcome") { WelcomeScreen(me, onDone = {}) }
 
     @Test fun home() = shot("02-home") { HomeScreen(me, onProfile = {}, onSettings = {}, onStart = {}, onJoin = {}) }
@@ -254,6 +265,7 @@ class Screenshots {
     @Test fun settings() = shot("14-settings") { SettingsScreen(me, onBack = {}, onEditProfile = {}) }
 
     @Test fun tour() = shot("15-tour") { Tour(welcomeTour, onDone = {}) }
+    @Test fun tourChat() = shot("15-tour-chat") { Tour(welcomeTour.drop(3), onDone = {}) }
 
     @Test fun library() {
         fun v(t: String, f: String = "") = io.github.amruthwo.slackr.core.LibVideo("content://demo/$f/$t", t, f, 734_003_200L)

@@ -89,7 +89,7 @@ recipient is away) and `tools/webtest/dm_test.py` (two browsers).
 
 On devices
 - [ ] People → the green message button on someone's row opens a private conversation; phone ↔ phone ↔ iPhone.
-- [ ] Unread private messages show on the person's button and the People tab.
+- [ ] Unread private messages show on the person's button, the people strip at the top of Chat, and the Chat tab.
 - [ ] "Check" shows the same 12 digits on both screens.
 - [ ] In the background, a private message notifies with a sound, titled 🔒 and their name.
 - [ ] Someone leaves and rejoins: a message sent while they were away arrives when they're back.
@@ -173,3 +173,27 @@ On devices
 - [ ] Between rounds the characters race to their scores; the final round says double points.
 - [ ] The end: confetti in the winner's colors, the announcer's verdict, and an award for everyone who played.
 - [ ] Settings → Accessibility → Remove animations: everything still works, with nothing moving.
+
+## v0.1.1: first-test fixes and the Expressive look
+
+Automated
+- `tools/webtest/chat_test.py`, `dm_test.py`, `mod_test.py`, `games_test.py` against the demo host, with People now
+  reached from the strip at the top of the chat.
+- `Screenshots.toolbar`: the button-group tabs with each one chosen; `Screenshots.tour*`: the tour, light and dark.
+
+On devices
+- [ ] iPhone: scan the web code, Share → Add to Home Screen, open the icon: it joins the same party as the same
+      person. Leave it for a minute, come back: it reconnects by itself.
+- [ ] iPhone browser: ⛶ opens the system player in full screen; pausing there pauses everyone (if you're allowed
+      to), and leaving it goes back to the page. A laptop's browser goes full screen with Slackr's own controls.
+- [ ] Take over as host on another phone while a video plays: the video shows on the new host straight away
+      (no blank picture until the window is resized).
+- [ ] Full screen on Android: the chat window swipes away to the right; a short swipe springs back.
+- [ ] Tabs: Chat (blue), Up next (red), Library (yellow), Games (green). The chosen one grows, squares off and
+      shows its name; pressing one widens it and squeezes the others. Badges: unread chat + private messages on
+      Chat, a dot on Games.
+- [ ] Chat: the strip of faces at the top opens People (private messages, moderation).
+- [ ] Home: the shape behind the logo morphs and turns; the cast waves. Settings: the theme buttons and the ✓/✕ switches.
+- [ ] The progress bar ripples while playing and lies flat when paused. The send button pops round once you type.
+- [ ] Welcome tour (Settings → Take the tour again): the pictures match the app's light or dark theme.
+- [ ] Remove animations: the tabs, shapes and waves all hold still.

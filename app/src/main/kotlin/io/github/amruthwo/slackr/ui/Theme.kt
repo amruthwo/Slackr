@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -54,12 +56,12 @@ private val DarkSemantic = Semantic(
 // Neutral, low-chroma surfaces seeded by the brand blue; blue itself only for primary actions.
 private val Light = lightColorScheme(
     primary = Color(0xFF00658B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFC4E7FF), onPrimaryContainer = Color(0xFF001E2C),
+    primaryContainer = Color(0xFFB8E6FF), onPrimaryContainer = Color(0xFF001E2C),
     inversePrimary = Color(0xFF7FD0FF),
-    secondary = Color(0xFF4E616D), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD1E5F3), onSecondaryContainer = Color(0xFF0A1E28),
-    tertiary = Color(0xFF4E616D), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD1E5F3), onTertiaryContainer = Color(0xFF0A1E28),
+    secondary = Color(0xFF1B6B4A), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFB4F0D2), onSecondaryContainer = Color(0xFF002114),
+    tertiary = Color(0xFF7A5600), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFE08F), onTertiaryContainer = Color(0xFF261A00),
     error = Color(0xFFB3164C), onError = Color.White,
     errorContainer = Color(0xFFFFD9DF), onErrorContainer = Color(0xFF3F0016),
     background = Color(0xFFF6FAFE), onBackground = Color(0xFF171C1F),
@@ -78,10 +80,10 @@ private val Dark = darkColorScheme(
     primary = Color(0xFF7FD0FF), onPrimary = Color(0xFF00344A),
     primaryContainer = Color(0xFF004C69), onPrimaryContainer = Color(0xFFC4E7FF),
     inversePrimary = Color(0xFF00658B),
-    secondary = Color(0xFFB5C9D7), onSecondary = Color(0xFF20333E),
-    secondaryContainer = Color(0xFF374955), onSecondaryContainer = Color(0xFFD1E5F3),
-    tertiary = Color(0xFFB5C9D7), onTertiary = Color(0xFF20333E),
-    tertiaryContainer = Color(0xFF374955), onTertiaryContainer = Color(0xFFD1E5F3),
+    secondary = Color(0xFF8FD8B4), onSecondary = Color(0xFF003824),
+    secondaryContainer = Color(0xFF0E5236), onSecondaryContainer = Color(0xFFB4F0D2),
+    tertiary = Color(0xFFF5C752), onTertiary = Color(0xFF402D00),
+    tertiaryContainer = Color(0xFF5C4100), onTertiaryContainer = Color(0xFFFFE08F),
     error = Color(0xFFFF8AA8), onError = Color(0xFF5C0026),
     errorContainer = Color(0xFF8A0F3A), onErrorContainer = Color(0xFFFFD9DF),
     background = Color(0xFF0F1417), onBackground = Color(0xFFDFE3E7),
@@ -98,14 +100,17 @@ private val Dark = darkColorScheme(
 
 // A notch smaller than Material's defaults: denser, more grown-up on phones.
 private val base = Typography()
+/** The brand's display face (Lilita One, OFL), shared with the games: headlines and big titles. */
+val ShowFont = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(io.github.amruthwo.slackr.R.font.lilita_one))
+private fun TextStyle.show() = copy(fontFamily = ShowFont, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, letterSpacing = 0.3.sp)
 private val SlackrType = Typography(
-    displayLarge = base.displayLarge.copy(fontSize = 48.sp, lineHeight = 56.sp),
-    displayMedium = base.displayMedium.copy(fontSize = 40.sp, lineHeight = 48.sp),
-    displaySmall = base.displaySmall.copy(fontSize = 32.sp, lineHeight = 40.sp),
-    headlineLarge = base.headlineLarge.copy(fontSize = 28.sp, lineHeight = 36.sp),
-    headlineMedium = base.headlineMedium.copy(fontSize = 24.sp, lineHeight = 32.sp),
-    headlineSmall = base.headlineSmall.copy(fontSize = 21.sp, lineHeight = 28.sp),
-    titleLarge = base.titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+    displayLarge = base.displayLarge.copy(fontSize = 48.sp, lineHeight = 56.sp).show(),
+    displayMedium = base.displayMedium.copy(fontSize = 40.sp, lineHeight = 48.sp).show(),
+    displaySmall = base.displaySmall.copy(fontSize = 32.sp, lineHeight = 40.sp).show(),
+    headlineLarge = base.headlineLarge.copy(fontSize = 28.sp, lineHeight = 36.sp).show(),
+    headlineMedium = base.headlineMedium.copy(fontSize = 25.sp, lineHeight = 32.sp).show(),
+    headlineSmall = base.headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp).show(),
+    titleLarge = base.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp).show(),
     titleMedium = base.titleMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
     titleSmall = base.titleSmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
     bodyLarge = base.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp),
@@ -127,6 +132,14 @@ fun SlackrTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         MaterialExpressiveTheme(
             colorScheme = if (dark) Dark else Light,
             typography = SlackrType,
+            // Rounder everything: cards, sheets and dialogs.
+            shapes = androidx.compose.material3.Shapes(
+                extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                small = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                medium = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                large = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(36.dp),
+            ),
             motionScheme = MotionScheme.expressive(),
             content = content,
         )

@@ -47,7 +47,7 @@ try:
     for m in json.loads(phone.js("JSON.stringify(roster)")):
         print("  ", m["profile"]["name"], "host" if m.get("isHost") else "", m.get("stats"))
     phone.screenshot(f"{out}/phone.png")
-    phone.js("document.querySelector('.tab[data-tab=people]').click()")
+    phone.js("$('#people-strip').click()")
     time.sleep(0.5)
     phone.screenshot(f"{out}/phone-people.png")
     laptop.screenshot(f"{out}/laptop.png")

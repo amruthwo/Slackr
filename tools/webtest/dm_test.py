@@ -15,7 +15,7 @@ try:
     ben = a.js("(roster.find(m => m.profile.name.startsWith('Ben'))||{profile:{}}).profile.nodeId")
     ok(bool(ben), "Ana sees Ben in the roster")
     ok(a.js("!!dmKeyBook[%s]" % json.dumps(ben)), "Ana has Ben's DM key")
-    a.js("document.querySelector('.tab[data-tab=people]').click()")
+    a.js("$('#people-strip').click()")
     ok(a.js("!!document.querySelector('[data-dm=%s]')" % json.dumps(ben)), "message button on Ben's row")
     a.js("document.querySelector('[data-dm=%s]').click()" % json.dumps(ben))
     a.js("document.querySelector('#dm-input').value = 'popcorn? 🍿'"); a.js("document.querySelector('#dm-form').requestSubmit()")

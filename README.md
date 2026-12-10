@@ -46,7 +46,8 @@ Between videos (or during them) there's Trivial Dispute, a trivia game. Download
 - **📊 Stats for nerds** on the video: clock offset and round trip, sync error with a sparkline, speed,
   learned latencies, buffer, resolution, dropped frames and the route the video takes.
 - **Full screen** when you turn the phone sideways: chat becomes a bubble you can drag anywhere (or onto the ✕
-  to put it away), and live reactions tuck behind a handle at the lower left.
+  to put it away; swipe its window right to close it), and live reactions tuck behind a handle at the lower left.
+  In the browser, the ⛶ button goes full screen (on iPhone, in the system's own player).
 - **Jump back:** after a big skip in a long video, a ↶ marker on the progress bar takes everyone back.
 - **Your rooms:** a party is saved when it ends (playlist, bookmarks and chat). Reopen it and everyone's phone
   reconnects by itself, with no new QR code. The host can bookmark moments to come back to after a break.
@@ -55,6 +56,9 @@ Between videos (or during them) there's Trivial Dispute, a trivia game. Download
 - **📚 Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
   every party and tap to add to Up next.
 - **A welcome tour**, which you can replay from Settings.
+- **Material 3 Expressive look:** button-group tabs in the four brand colors (Chat, Up next, Library, Games) that
+  grow and change shape when chosen, a shape-morphing hero on Home, a wavy progress bar while playing, bouncy
+  buttons and the cast of Slacklings. The browser client matches.
 
 **💬 Chat**: group chat beside the video with pictures and GIFs, replies, reactions, live reactions floating over
 the video, and `@1:23` timestamps that jump everyone to that moment. Private messages are end-to-end encrypted: the
@@ -97,7 +101,8 @@ from a nearby phone with no internet.
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/amruthwo/Slackr"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54"></a>
 
 **iPhone, iPad and laptops:** nothing to install. Join the Wi-Fi, scan the second QR code, and the party opens
-in the browser. On iPhone, Add to Home Screen makes it feel like an app.
+in the browser. On iPhone, Add to Home Screen makes it feel like an app: the icon remembers the party and who
+you are, and reconnects when you come back to it.
 
 ## Build
 

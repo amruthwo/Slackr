@@ -29,7 +29,7 @@ try:
 
     host(action="ADD_MOD", target=ana)
     ok(a.js("isMod(nodeId)") and not a.js("document.querySelector('#play-btn').disabled"), "Ana is a moderator and can drive")
-    a.js("document.querySelector('.tab[data-tab=people]').click()")
+    a.js("$('#people-strip').click()")
     ok(a.js("!!document.querySelector('[data-modfor=%s]')" % json.dumps(ben)), "Ana gets a moderation menu on Ben")
 
     a.js("document.querySelector('[data-modfor=%s]').click()" % json.dumps(ben))

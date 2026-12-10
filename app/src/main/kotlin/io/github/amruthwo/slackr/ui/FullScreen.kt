@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.draggable
 import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -96,11 +99,25 @@ internal fun FullScreenOverlays(party: Party, chatAway: Boolean, onChatAway: () 
         if (!chatAway) {
             AnimatedVisibility(open, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.CenterEnd)) {
+                // Swipe it away to the right (or tap ✕). Let go early and it springs back.
+                val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val density = LocalDensity.current
+                LaunchedEffect(Unit) { swipe.snapTo(0f) }
                 Surface(
                     // A see-through surface isn't one Compose knows the text colour for: say it, or icons go dark on dark.
                     shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                     contentColor = MaterialTheme.colorScheme.onSurface, tonalElevation = 3.dp,
-                    modifier = Modifier.padding(8.dp).width(360.dp).fillMaxHeight().imePadding(),
+                    modifier = Modifier.padding(8.dp).width(360.dp).fillMaxHeight().imePadding()
+                        .graphicsLayer { translationX = swipe.value; alpha = 1f - (swipe.value / (360 * density.density)).coerceIn(0f, 0.6f) }
+                        .draggable(
+                            orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
+                            state = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { swipe.snapTo((swipe.value + d).coerceAtLeast(0f)) } },
+                            onDragStopped = { v ->
+                                val far = swipe.value > 120 * density.density || v > 1200f
+                                if (far) open = false else swipe.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f))
+                            },
+                        ),
                 ) {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {

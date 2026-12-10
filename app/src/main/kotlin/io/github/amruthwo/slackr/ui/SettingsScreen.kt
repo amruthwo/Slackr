@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.layout.size
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -72,13 +75,19 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
             },
             {
                 TileCard("Appearance") {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    // A connected button group: the chosen one rounds out into a pill, the others stay squarer.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
                         val modes = ThemeMode.entries
                         modes.forEachIndexed { i, m ->
-                            SegmentedButton(
-                                selected = themeMode == m,
-                                onClick = { Prefs.setThemeMode(m) },
-                                shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                            androidx.compose.material3.ToggleButton(
+                                checked = themeMode == m,
+                                onCheckedChange = { Prefs.setThemeMode(m) },
+                                shapes = when (i) {
+                                    0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    modes.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 FitText(when (m) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark" })
                             }
@@ -95,7 +104,7 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                             Text("Sync, clock and video numbers over the video. Or hold the video for 5 seconds.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        androidx.compose.material3.Switch(stats, onCheckedChange = Prefs::setShowStats)
+                        androidx.compose.material3.Switch(stats, onCheckedChange = Prefs::setShowStats, thumbContent = { SwitchMark(stats) })
                     }
                     val bursts by Prefs.showBursts.collectAsState()
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
@@ -104,7 +113,7 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                             Text("Emoji people send float over the video for a moment.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        androidx.compose.material3.Switch(bursts, onCheckedChange = Prefs::setShowBursts)
+                        androidx.compose.material3.Switch(bursts, onCheckedChange = Prefs::setShowBursts, thumbContent = { SwitchMark(bursts) })
                     }
                 }
             },
@@ -156,3 +165,9 @@ fun SettingsButton(label: String, onClick: () -> Unit) {
         FitText(label)
     }
 }
+
+/** A check or a cross inside a switch's thumb. */
+@Composable
+internal fun SwitchMark(on: Boolean) = androidx.compose.material3.Icon(
+    if (on) androidx.compose.material.icons.Icons.Rounded.Check else androidx.compose.material.icons.Icons.Rounded.Close, null,
+    Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize))

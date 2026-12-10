@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -216,10 +218,10 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 }
             },
             actions = {
-                if (perms.isMod) IconButton(onClick = { rules = true }) { Icon(Glyphs.Shield, "Party rules") }
-                IconButton(onClick = { inviting = true }) { Icon(Glyphs.Qr, "Invite people") }
-                IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
-                IconButton(onClick = { if (party.isHost && roster.size > 1) confirmLeave = true else leave() }) {
+                if (perms.isMod) androidx.compose.material3.FilledTonalIconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 2.dp), onClick = { rules = true }) { Icon(Glyphs.Shield, "Party rules") }
+                androidx.compose.material3.FilledTonalIconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 2.dp), onClick = { inviting = true }) { Icon(Glyphs.Qr, "Invite people") }
+                androidx.compose.material3.FilledTonalIconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 2.dp), onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+                androidx.compose.material3.FilledTonalIconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 2.dp), onClick = { if (party.isHost && roster.size > 1) confirmLeave = true else leave() }) {
                     Icon(Glyphs.Leave, if (party.isHost) "End the party" else "Leave")
                 }
             },
@@ -390,11 +392,14 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
             }
         }
         if (state.itemId != null && player != null) {
-            AndroidView(
-                factory = { SurfaceView(it).also(player.exo::setVideoSurfaceView) },
-                onRelease = { player.exo.clearVideoSurfaceView(it) },
-                modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f),
-            )
+            // A new player (this phone took over hosting) needs its own surface: the old one stays with the old player.
+            androidx.compose.runtime.key(player) {
+                AndroidView(
+                    factory = { SurfaceView(it).also(player.exo::setVideoSurfaceView) },
+                    onRelease = { player.exo.clearVideoSurfaceView(it) },
+                    modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f),
+                )
+            }
         }
         val msg = when {
             status != LinkStatus.CONNECTED -> null
@@ -456,12 +461,17 @@ private fun Controls(
             val shown = dragging?.let { (it * s.durationMs).toLong() } ?: pos
             Text(fmt(shown), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                // Expressive: the played part ripples while the video plays, and lies flat when paused (drawn under the
+                // slider, whose own track is see-through).
+                val frac = dragging ?: if (s.durationMs > 0) (pos.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+                Box(Modifier.align(Alignment.CenterStart).fillMaxWidth()) { WavyTrack(frac, s.playing && !s.waiting && dragging == null) }
                 Slider(
-                    value = dragging ?: if (s.durationMs > 0) (pos.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
+                    value = frac,
                     onValueChange = { dragging = it; onTouch() },
                     enabled = perms.canControl,
                     onValueChangeFinished = { dragging?.let { Parties.command(CmdAction.SEEK, positionMs = (it * s.durationMs).toLong()) }; dragging = null },
-                    colors = SliderDefaults.colors(thumbColor = BrandColors.Blue, activeTrackColor = BrandColors.Blue, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                    colors = SliderDefaults.colors(thumbColor = BrandColors.Blue, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                        disabledActiveTrackColor = Color.Transparent, disabledInactiveTrackColor = Color.Transparent),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (mark != null && s.durationMs > 0) {
@@ -587,7 +597,8 @@ internal fun meshOrder(roster: List<io.github.amruthwo.slackr.core.Member>): Lis
 
 @Composable
 private fun Panel(party: Party, modifier: Modifier) {
-    // Chat · Up next · People. Starts on Up next while nothing's queued, else on Chat.
+    // Chat (with the people in it) · Up next · Library · Games, one brand color each. Starts on Up next while
+    // nothing's queued, else on Chat.
     var tab by rememberSaveable { mutableIntStateOf(if (party.playlist.value.items.isEmpty()) 1 else 0) }
     val chat by party.chat.collectAsState()
     val me by party.me.collectAsState()
@@ -598,41 +609,34 @@ private fun Panel(party: Party, modifier: Modifier) {
     val adder = rememberQueueAdder()
     val dms by party.dms.collectAsState()
     var talkingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPeople by rememberSaveable { mutableStateOf(false) }
     val unreadDm = unreadDms(dms)
     val game by party.game.collectAsState()
     val gameWaits = gameWaitingOn(game, me.nodeId)
     Column(modifier.imePadding()) {
-        // Icon tabs, each in its own brand color (and the underline in the selected one's).
-        val tabs = listOf(Triple(Glyphs.Chat, "Chat", BrandColors.Blue), Triple(Glyphs.Queue, "Up next", BrandColors.Yellow),
-            Triple(Glyphs.Library, "Library", BrandColors.Red), Triple(Glyphs.People, "People", BrandColors.Green),
-            Triple(Glyphs.Quiz, "Games", BrandColors.Blue))
-        PrimaryTabRow(
-            selectedTabIndex = tab,
-            indicator = {
-                androidx.compose.material3.TabRowDefaults.PrimaryIndicator(
-                    Modifier.tabIndicatorOffset(tab, matchContentSize = false), width = 48.dp, color = tabs[tab].third)
-            },
-        ) {
-            tabs.forEachIndexed { i, (icon, label, color) ->
-                Tab(i == tab, onClick = { tab = i }, modifier = Modifier.height(48.dp)) {
-                    androidx.compose.material3.BadgedBox(badge = {
-                        val n = when (i) { 0 -> unread; 3 -> unreadDm; else -> 0 }
-                        if (i == 4 && gameWaits && tab != 4) androidx.compose.material3.Badge(containerColor = BrandColors.Red)
-                        else if (n > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) {
-                            Text(if (n > 99) "99+" else "$n")
-                        }
-                    }) {
-                        Icon(icon, label, tint = if (i == tab) color else color.copy(alpha = 0.55f), modifier = Modifier.size(26.dp))
-                    }
-                }
-            }
-        }
+        // An M3 Expressive button group, one brand color each: the chosen one fills, morphs and shows its name.
+        val n = unread + unreadDm
+        TabGroup(
+            listOf(
+                TabEntry(Glyphs.Chat, "Chat", BrandColors.Blue, if (n > 0 && tab != 0) (if (n > 99) "99+" else "$n") else null),
+                TabEntry(Glyphs.Queue, "Up next", BrandColors.Red),
+                TabEntry(Glyphs.Library, "Library", BrandColors.Yellow),
+                TabEntry(Glyphs.Gamepad, "Games", BrandColors.Green, if (gameWaits && tab != 3) "" else null),
+            ),
+            selected = tab, onSelect = { tab = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        )
         when (tab) {
-            0 -> ChatTab(party, Modifier.weight(1f))
+            0 -> {
+                PeopleStrip(party, unreadDm, onOpen = { showPeople = true })
+                ChatTab(party, Modifier.weight(1f))
+            }
             1 -> UpNext(party, adder, onLibrary = { tab = 2 })
             2 -> LibraryTab(adder, suggest = !rememberPerms(party).addsDirectly)
-            3 -> People(party, onMessage = { talkingTo = it })
             else -> GamesTab(party, Modifier.weight(1f))
+        }
+        if (showPeople) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showPeople = false }) {
+            People(party, onMessage = { talkingTo = it; showPeople = false })
         }
         talkingTo?.let { DmSheet(party, it, onClose = { talkingTo = null }) }
         QueueAdderDialogs(adder)
@@ -1127,6 +1131,31 @@ private fun Suggestions(party: Party, perms: Perms) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Who's here, at the top of the chat: overlapping avatars and a count. Opens People (private messages, moderation). */
+@Composable
+private fun PeopleStrip(party: Party, unreadDm: Int, onOpen: () -> Unit) {
+    val roster by party.roster.collectAsState()
+    val me by party.me.collectAsState()
+    Surface(onClick = onOpen, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                roster.take(6).forEachIndexed { i, m ->
+                    val p = m.profile
+                    val photo = if (p.nodeId == me.nodeId) rememberMyPhoto(p.photoHash) else null
+                    Avatar(p.emoji, p.color, photo, 28.dp, Modifier.padding(start = (i * 18).dp)
+                        .border(2.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape))
+                }
+            }
+            Text("${roster.size} here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 10.dp).weight(1f))
+            if (unreadDm > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White,
+                modifier = Modifier.padding(end = 6.dp)) { Text("$unreadDm") }
+            Text("People", style = MaterialTheme.typography.labelLarge, color = BrandColors.Blue)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BrandColors.Blue, modifier = Modifier.size(20.dp))
         }
     }
 }

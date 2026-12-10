@@ -266,7 +266,13 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
                 },
             )
             Spacer(Modifier.width(6.dp))
-            FilledIconButton(onClick = ::send, enabled = draft.text.isNotBlank(), modifier = Modifier.size(48.dp)) {
+            // A squircle that rounds into a circle once there's something to send, and squishes on the press.
+            val ready = draft.text.isNotBlank()
+            val pop by androidx.compose.animation.core.animateFloatAsState(if (ready) 1f else 0.86f,
+                androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 400f), label = "send")
+            FilledIconButton(onClick = ::send, enabled = ready, shapes = androidx.compose.material3.IconButtonDefaults.shapes(
+                    shape = if (ready) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
+                modifier = Modifier.size(48.dp).graphicsLayer { scaleX = pop; scaleY = pop }) {
                 Icon(Icons.AutoMirrored.Rounded.Send, "Send")
             }
         }

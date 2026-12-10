@@ -45,7 +45,7 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
                 navigationIcon = { TopBarLogo() },
                 title = { Text(Brand.APP_NAME) },
                 actions = {
-                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+                    androidx.compose.material3.FilledTonalIconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = 2.dp), onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
                     IconButton(onClick = onProfile) {
                         Avatar(profile.emoji, profile.color, rememberMyPhoto(profile.photoHash), AvatarSmall)
                     }
@@ -58,7 +58,15 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(160.dp))
+            // The hero: the logo on a slowly morphing shape, and the cast waving hello.
+            androidx.compose.foundation.layout.Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+                MorphingBlob(MaterialTheme.colorScheme.primaryContainer, Modifier.size(196.dp))
+                Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(170.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                listOf(BrandColors.Blue to Pose.WAVE, BrandColors.Green to Pose.CHEER, BrandColors.Red to Pose.IDLE, BrandColors.Yellow to Pose.WAVE)
+                    .forEach { (c, p) -> Slackling(c, p, Modifier.size(width = 40.dp, height = 56.dp)) }
+            }
             Text(
                 "Watch videos together, in sync, with the people around you.",
                 style = MaterialTheme.typography.headlineSmall,
@@ -72,12 +80,19 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(32.dp))
-            Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onStart, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
-                    FitText("Start a watch party")
+            // Big, bold, squishy: the two things to do here.
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onStart, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.MediumContentPadding,
+                    modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                    Icon(Glyphs.Queue, null, Modifier.size(ButtonDefaults.MediumIconSize))
+                    Spacer(Modifier.size(ButtonDefaults.MediumIconSpacing))
+                    Text("Start a watch party", style = MaterialTheme.typography.titleLarge)
                 }
-                OutlinedButton(onClick = onJoin, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
-                    FitText("Join one")
+                androidx.compose.material3.FilledTonalButton(onClick = onJoin, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.MediumContentPadding,
+                    modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                    Icon(Glyphs.People, null, Modifier.size(ButtonDefaults.MediumIconSize))
+                    Spacer(Modifier.size(ButtonDefaults.MediumIconSpacing))
+                    Text("Join one", style = MaterialTheme.typography.titleLarge)
                 }
             }
             RejoinWatch(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 16.dp))

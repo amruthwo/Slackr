@@ -112,8 +112,7 @@ private val Ochre = Color(0xFFB58300)
 /** The game-show face (Lilita One, OFL), from the web client's assets so there's one copy. */
 @Composable
 internal fun rememberShowFont(): FontFamily {
-    val context = LocalContext.current
-    return remember { runCatching { FontFamily(Font("web/fonts/LilitaOne-Regular.ttf", context.assets)) }.getOrDefault(FontFamily.Default) }
+    return ShowFont
 }
 
 /** A game wants something from this person (a vote or an answer they haven't given yet): the tab shows a dot. */
@@ -389,7 +388,7 @@ private fun QuestionAndReveal(
             val pts = (TriviaGame.POINTS.getOrElse(q.difficulty) { 0 }) * (if (g.final) 2 else 1)
             Text("${DIFFICULTY.getOrElse(q.difficulty) { "" }} · $pts points", fontFamily = font, fontSize = 13.sp,
                 color = when (q.difficulty) { 0 -> BrandColors.Green; 1 -> Ochre; else -> BrandColors.Red })
-            Text(q.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(q.text, style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, letterSpacing = 0.sp))
         }
         stamps.forEach { n -> key(n) { Stamp(if (n > 1) "Disputed ×$n" else "Disputed", font, BrandColors.Red, Modifier.align(Alignment.Center), tilt = -14f + (n * 7 % 10)) } }
     }

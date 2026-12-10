@@ -43,6 +43,7 @@
           <span class="seek-wrap"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
             <button id="jump-back" class="jump-back hidden" aria-label="Jump back"></button></span>
           <span id="dur">0:00</span>
+          <button id="fs-btn" class="ctl" aria-label="Full screen"></button>
         </div>
       </div>
       <div id="stats" class="hidden"></div>
@@ -51,12 +52,12 @@
 
     <section id="panel">
       <nav class="tabs" role="tablist">
-        <button class="tab active t-blue" data-tab="chat" role="tab" aria-label="Chat"><span class="ti" data-icon="chat"></span><span id="unread" class="badge hidden"></span></button>
-        <button class="tab t-yellow" data-tab="next" role="tab" aria-label="Up next"><span class="ti" data-icon="queue"></span></button>
-        <button class="tab t-green" data-tab="people" role="tab" aria-label="People"><span class="ti" data-icon="people"></span><span id="dm-unread" class="badge hidden"></span></button>
-        <button class="tab t-blue" data-tab="games" role="tab" aria-label="Games"><span class="ti" data-icon="quiz"></span><span id="game-dot" class="badge dot hidden"></span></button>
+        <button class="tab active t-blue" data-tab="chat" role="tab" aria-label="Chat"><span class="ti" data-icon="chat"></span><span class="tl">Chat</span><span id="unread" class="badge hidden"></span></button>
+        <button class="tab t-red" data-tab="next" role="tab" aria-label="Up next"><span class="ti" data-icon="queue"></span><span class="tl">Up next</span></button>
+        <button class="tab t-green" data-tab="games" role="tab" aria-label="Games"><span class="ti" data-icon="gamepad"></span><span class="tl">Games</span><span id="game-dot" class="badge dot hidden"></span></button>
       </nav>
       <div id="tab-chat" class="chat">
+        <button id="people-strip" class="people-strip"><span id="ps-faces" class="ps-faces"></span><span id="ps-count" class="ps-count"></span><span id="dm-unread" class="badge hidden"></span><span class="ps-link">People ›</span></button>
         <div id="pinned" class="pinned hidden"></div>
         <div id="chat-list" class="chat-list"></div>
         <div id="typing" class="typing"></div>
@@ -77,7 +78,7 @@
         </form>
       </div>
       <div id="tab-next" class="tab-body hidden"></div>
-      <div id="tab-people" class="tab-body hidden"></div>
+      <div id="tab-people-wrap" class="tab-body hidden"><button id="people-back" class="text-btn">‹ Chat</button><div id="tab-people"></div></div>
       <div id="tab-games" class="tab-body games hidden"></div>
     </section>
   </main>

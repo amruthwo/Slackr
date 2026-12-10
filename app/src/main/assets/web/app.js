@@ -15,6 +15,8 @@ const ICON = {
   play: 'M8 5v14l11-7z',
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   next: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+  fullscreen: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
+  fullscreenExit: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
   prev: 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
   up: 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
   down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
@@ -24,6 +26,7 @@ const ICON = {
   chat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
   queue: 'M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z',
   quiz: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-5.99 13c-.59 0-1.05-.47-1.05-1.05 0-.59.47-1.04 1.05-1.04.59 0 1.04.45 1.04 1.04-.01.58-.45 1.05-1.04 1.05zm2.5-6.17c-.63.93-1.23 1.21-1.56 1.81-.13.24-.18.4-.18 1.18h-1.52c0-.41-.06-1.08.26-1.65.41-.73 1.18-1.16 1.63-1.8.48-.68.21-1.94-1.14-1.94-.88 0-1.32.67-1.5 1.23l-1.37-.57C11.51 5.96 12.52 5 13.99 5c1.23 0 2.08.56 2.51 1.26.37.61.58 1.73.01 2.57z',
+  gamepad: 'M21.58 16.09l-1.09-7.66C20.21 6.46 18.52 5 16.53 5H7.47C5.48 5 3.79 6.46 3.51 8.43l-1.09 7.66C2.2 17.63 3.39 19 4.94 19c.68 0 1.32-.27 1.8-.75L9 16h6l2.25 2.25c.48.48 1.13.75 1.8.75 1.56 0 2.75-1.37 2.53-2.91zM11 11H9v2H8v-2H6v-1h2V8h1v2h2v1zm4-1c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm2 3c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z',
   people: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   jumpBack: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
   picture: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
@@ -53,10 +56,33 @@ function newNodeId() {
   if (bits > 0) out += A[(buf << (5 - bits)) & 31];
   return out;
 }
+const invite = Object.fromEntries(location.hash.replace(/^#/, '').split('&').filter((p) => p.includes('=')).map((p) => p.split('=').map(decodeURIComponent)));
+// An iPhone keeps a home-screen app's storage apart from Safari's, and opens exactly the address it was saved with.
+// So the address carries who this browser is (its id and profile, nothing secret beyond the party key it already
+// has): a home-screen app started from it is the same person, not a stranger with a new name.
+const b64u = { enc: (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))) };
+if (!store.get('nodeId', null) && /^[a-z2-7]{16,40}$/.test(invite.id || '')) store.set('nodeId', invite.id);
+if (!store.get('profile', null) && invite.p) {
+  try {
+    const p = JSON.parse(b64u.dec(invite.p));
+    if (p && typeof p.name === 'string') store.set('profile', { name: p.name.slice(0, 32), emoji: String(p.emoji || '🙂'), color: String(p.color || 'SLATE') });
+  } catch (e) { /* not ours */ }
+}
 const nodeId = store.get('nodeId', null) || (() => { const id = newNodeId(); store.set('nodeId', id); return id; })();
 let profile = store.get('profile', null); // { name, emoji, color }
 const COLORS = ['BLUE', 'GREEN', 'RED', 'YELLOW', 'SLATE', 'SAND'];
-const invite = Object.fromEntries(location.hash.replace(/^#/, '').split('&').filter((p) => p.includes('=')).map((p) => p.split('=').map(decodeURIComponent)));
+/** Puts this browser's id and profile into the address (see above), keeping the party's own parts. */
+function carryIdentity() {
+  if (!invite.k) return;
+  const parts = [['m', invite.m], ['k', invite.k], ['id', nodeId], ['p', profile ? b64u.enc(JSON.stringify({ name: profile.name, emoji: profile.emoji, color: profile.color })) : null]];
+  const hash = '#' + parts.filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
+}
+// The web manifest's start address can't hold the party key, and Add to Home Screen would use it instead of this
+// page's address: without it, the shortcut is this page, key and all.
+if (invite.k) document.querySelectorAll('link[rel=manifest]').forEach((l) => l.remove());
+carryIdentity();
 // The key pair for private messages: made once and kept in this browser (link.js has the scheme).
 const dmKP = (() => {
   let s = SlackrLink.unb64(store.get('dmSecret', '') || '');
@@ -152,7 +178,7 @@ const newer = (a, b) => !b || a.term > b.term || (a.term === b.term && a.epoch >
 // ------------------------------------------------------------------ party state
 const clock = new ClockSync();
 const drift = new DriftController();
-let ws = null, sealed = null, link = 'connecting', refusal = null, mesh = null, started = false;
+let ws = null, sealed = null, link = 'connecting', refusal = null, mesh = null, started = false, lastHeard = 0;
 let state = null, playlist = { items: [], currentIndex: -1, loop: false, unavailable: [], version: -1 }, roster = [];
 let loadedPath = null, scheduledAnchor = null, startTimer = null, errEma = null, syncErr = 0, learnAt = null, errSamples = [];
 let loadStuckSince = 0, priming = false, lastPrime = 0, lastErrorRetry = 0, unsupported = null;
@@ -194,6 +220,7 @@ function connect() {
     reporter = setInterval(reportStats, 2000);
   };
   const onMessage = (text) => {
+    lastHeard = Date.now();
     const t3 = nowNs();
     let m; try { m = JSON.parse(text); } catch (e) { return; }
     switch (m.t) {
@@ -472,7 +499,19 @@ setInterval(() => {
 // Keep the screen on while watching (Safari 16.4+).
 let wakeLock = null;
 async function keepAwake() { try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { /* not allowed */ } }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && started) keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (started) keepAwake();
+  // Back from the background (an iPhone freezes web apps there): a link that went quiet is gone, even if it doesn't
+  // know it yet. Start again now rather than waiting for it to notice.
+  if (link === 'refused' || !invite.k) return;
+  if (ws && link === 'connected' && Date.now() - lastHeard > 4000) {
+    const old = ws, closed = old.onclose;
+    old.onclose = null; old.onerror = null;
+    try { old.close(); } catch (e) { /* already closed */ }
+    if (closed) closed(); // its own clean-up, then a fresh connection
+  }
+});
 
 // ------------------------------------------------------------------ rendering
 const itemById = (id) => playlist.items.find((i) => i.itemId === id);
@@ -661,6 +700,10 @@ function renderPeople() {
   }).join('');
   const total = unreadDm();
   const b = $('#dm-unread'); b.textContent = String(total); b.classList.toggle('hidden', total === 0);
+  // The strip at the top of the chat: overlapping faces, how many are here, and the way into People.
+  $('#ps-faces').innerHTML = roster.slice(0, 6).map((m) => avatar(m.profile, 'ps-face')).join('');
+  $('#ps-count').textContent = `${roster.length} here`;
+  renderUnread();
 }
 
 // ------------------------------------------------------------------ stats for nerds
@@ -752,23 +795,67 @@ $('#jump-back').innerHTML = svg('jumpBack');
 $('#pic-btn').innerHTML = svg('picture');
 $('#prev-btn').innerHTML = svg('prev');
 $('#next-btn').innerHTML = svg('next');
+
+// ------------------------------------------------------------------ full screen
+// Browsers that can make the stage full screen (Android, iPad, laptops) keep Slackr's own controls, stats and live
+// reactions. An iPhone can't do that for a page, only for a video, so there the system player goes full screen; if
+// someone pauses or plays with its controls, that's treated as tapping ours (or undone, if they can't drive).
+const stage = $('#stage');
+// iPhones have the methods but say full screen isn't enabled, so ask that.
+const canStageFs = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled) && !!(stage.requestFullscreen || stage.webkitRequestFullscreen);
+const canVideoFs = !canStageFs && !!video.webkitEnterFullscreen;
+let nativeFs = false;
+const inStageFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function renderFs() { $('#fs-btn').innerHTML = svg(inStageFs() ? 'fullscreenExit' : 'fullscreen'); $('#fs-btn').classList.toggle('hidden', !canStageFs && !canVideoFs); }
+$('#fs-btn').addEventListener('click', (e) => {
+  e.stopPropagation(); userStart();
+  if (canStageFs) {
+    if (inStageFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else {
+      const p = (stage.requestFullscreen || stage.webkitRequestFullscreen).call(stage, { navigationUI: 'hide' });
+      // Turn to landscape where the browser allows it (Android); fine if it doesn't.
+      if (p && p.then) p.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (err) { /* not supported */ } }).catch(() => {});
+    }
+  } else if (canVideoFs) {
+    try { video.webkitEnterFullscreen(); nativeFs = true; } catch (err) { /* not ready yet */ }
+  }
+});
+document.addEventListener('fullscreenchange', () => { renderFs(); if (!inStageFs()) { try { screen.orientation.unlock(); } catch (e) { /* fine */ } } });
+document.addEventListener('webkitfullscreenchange', renderFs);
+video.addEventListener('webkitbeginfullscreen', () => { nativeFs = true; });
+video.addEventListener('webkitendfullscreen', () => { nativeFs = false; });
+video.addEventListener('pause', () => {
+  if (!nativeFs || !state || !state.playing || state.waiting) return;
+  if (canControl()) cmd('PAUSE'); else video.play().catch(() => {});
+});
+video.addEventListener('play', () => {
+  if (!nativeFs || !state || state.playing) return;
+  if (canControl()) cmd('PLAY'); else video.pause();
+});
+renderFs();
 $('#next-btn').addEventListener('click', (e) => { e.stopPropagation(); userStart(); cmd('NEXT'); showControls(); });
 $('#prev-btn').addEventListener('click', (e) => { e.stopPropagation(); userStart(); cmd('PREVIOUS'); showControls(); });
 const seek = $('#seek');
 seek.addEventListener('input', () => { dragging = true; showControls(true); if (state) $('#pos').textContent = fmt(state.durationMs * seek.value / 1000); });
 seek.addEventListener('change', () => { dragging = false; if (state) cmd('SEEK', { positionMs: Math.round(state.durationMs * seek.value / 1000) }); showControls(); });
 
+// Chat (with People inside it, behind the strip of faces) · Up next · Games: a button group, one brand color each.
 let tab = 'chat';
-document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => {
-  tab = t.dataset.tab;
-  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+function showTab(name) {
+  tab = name;
+  const lit = name === 'people' ? 'chat' : name;
+  document.querySelectorAll('.tab').forEach((x) => { x.classList.toggle('active', x.dataset.tab === lit); x.setAttribute('aria-selected', String(x.dataset.tab === lit)); });
   $('#tab-chat').classList.toggle('hidden', tab !== 'chat');
   $('#tab-next').classList.toggle('hidden', tab !== 'next');
-  $('#tab-people').classList.toggle('hidden', tab !== 'people');
+  $('#tab-people-wrap').classList.toggle('hidden', tab !== 'people');
   $('#tab-games').classList.toggle('hidden', tab !== 'games');
   if (tab === 'games') Games.render();
-  if (tab === 'chat') { chatSeen = lastSeq(); renderUnread(); scrollChat(true); }
-}));
+  if (tab === 'chat') { chatSeen = lastSeq(); scrollChat(true); }
+  renderUnread();
+}
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+$('#people-strip').addEventListener('click', () => showTab('people'));
+$('#people-back').addEventListener('click', () => showTab('chat'));
 
 // ------------------------------------------------------------------ chat
 // The host keeps the room and stamps each message; we show its latest copy of each (by msgId), in its order.
@@ -812,7 +899,8 @@ function nearBottom() { const l = $('#chat-list'); return l.scrollHeight - l.scr
 function scrollChat(force) { const l = $('#chat-list'); if (force || nearBottom()) l.scrollTop = l.scrollHeight; }
 function renderUnread() {
   const n = sortedChat().filter((m) => m.seq > chatSeen && m.author !== nodeId && !m.deleted).length;
-  const b = $('#unread'); b.textContent = n > 99 ? '99+' : String(n); b.classList.toggle('hidden', n === 0 || tab === 'chat');
+  const all = n + unreadDm();
+  const b = $('#unread'); b.textContent = all > 99 ? '99+' : String(all); b.classList.toggle('hidden', all === 0 || tab === 'chat');
 }
 function renderChat() {
   const stick = nearBottom();
@@ -1133,6 +1221,7 @@ $('#profile-form').addEventListener('submit', () => {
   const firstTime = !profile;
   profile = draft;
   store.set('profile', profile);
+  carryIdentity();
   if (firstTime) { userStart(); connect(); } else { send({ t: 'profile', profile: myProfile() }); setStats($('#pf-stats').checked); showBursts = $('#pf-bursts').checked; store.set('bursts', showBursts); }
   render();
 });
@@ -1147,7 +1236,13 @@ if (IS_IOS && !navigator.standalone && !store.get('a2hsShown', false)) {
 
 // ------------------------------------------------------------------ start
 renderUpNext(); renderPeople(); render();
-if (profile) {
+if (!invite.k) {
+  // Opened without a party (an old home-screen shortcut, or the bare address): say how to get in.
+  link = 'refused';
+  refusal = "This page doesn't know which party to join. Scan the party's web code with your camera to open it. " +
+    "On an iPhone, you can then add that page to your Home Screen.";
+  render();
+} else if (profile) {
   // Browsers need a tap before they play sound, so returning visitors see "Tap to watch" over the video.
   connect();
 } else {
