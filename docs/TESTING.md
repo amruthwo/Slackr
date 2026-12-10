@@ -197,3 +197,14 @@ On devices
 - [ ] The progress bar ripples while playing and lies flat when paused. The send button pops round once you type.
 - [ ] Welcome tour (Settings → Take the tour again): the pictures match the app's light or dark theme.
 - [ ] Remove animations: the tabs, shapes and waves all hold still.
+
+## After v0.1.1
+
+Automated
+- `tools/webtest/homescreen_test.py`: the address keeps the party in its query as well as its #fragment, the page
+  links no web manifest, and a fresh browser opening the address without the fragment joins as the same person.
+
+On devices
+- [ ] iPhone: delete the old home-screen icon, scan the web code again, Add to Home Screen, open the icon: it joins.
+- [ ] Android: the screen stays on while a video plays or a game is on, and sleeps as usual when paused.
+- [ ] iPhone (iOS 16.4 or later) and laptop browsers: the same, through the browser's wake lock.

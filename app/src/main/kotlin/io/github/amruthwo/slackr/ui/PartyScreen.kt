@@ -148,6 +148,14 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     val status by party.status.collectAsState()
     val problem by party.problem.collectAsState()
     val roster by party.roster.collectAsState()
+    // Keep the screen on while a video plays or a game is on, so the phone doesn't sleep mid-scene or mid-question.
+    val playing = party.state.collectAsState().value.playing
+    val gameOn = party.game.collectAsState().value.running
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view, playing || gameOn) {
+        view.keepScreenOn = playing || gameOn
+        onDispose { view.keepScreenOn = false }
+    }
     var inviting by rememberSaveable { mutableStateOf(false) }
     var rules by rememberSaveable { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }

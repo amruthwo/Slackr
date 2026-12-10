@@ -56,7 +56,11 @@ function newNodeId() {
   if (bits > 0) out += A[(buf << (5 - bits)) & 31];
   return out;
 }
-const invite = Object.fromEntries(location.hash.replace(/^#/, '').split('&').filter((p) => p.includes('=')).map((p) => p.split('=').map(decodeURIComponent)));
+// The invite's parts (m: mesh, k: party key, id and p: who this browser is) come in the address's #fragment, as the QR
+// code has them, or in its ?query: an iPhone's home-screen app drops the fragment when it starts, so the page copies
+// them into the query too. The fragment wins when both are there.
+const parseParts = (s) => Object.fromEntries(s.replace(/^[#?]/, '').split('&').filter((p) => p.includes('=')).map((p) => p.split('=').map(decodeURIComponent)));
+const invite = Object.assign(parseParts(location.search), parseParts(location.hash));
 // An iPhone keeps a home-screen app's storage apart from Safari's, and opens exactly the address it was saved with.
 // So the address carries who this browser is (its id and profile, nothing secret beyond the party key it already
 // has): a home-screen app started from it is the same person, not a stranger with a new name.
@@ -76,12 +80,11 @@ const COLORS = ['BLUE', 'GREEN', 'RED', 'YELLOW', 'SLATE', 'SAND'];
 function carryIdentity() {
   if (!invite.k) return;
   const parts = [['m', invite.m], ['k', invite.k], ['id', nodeId], ['p', profile ? b64u.enc(JSON.stringify({ name: profile.name, emoji: profile.emoji, color: profile.color })) : null]];
-  const hash = '#' + parts.filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
+  const q = parts.filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  if (location.search !== '?' + q || location.hash !== '#' + q) history.replaceState(null, '', `${location.pathname}?${q}#${q}`);
 }
-// The web manifest's start address can't hold the party key, and Add to Home Screen would use it instead of this
-// page's address: without it, the shortcut is this page, key and all.
-if (invite.k) document.querySelectorAll('link[rel=manifest]').forEach((l) => l.remove());
+// No web manifest (index.html links none): its start address couldn't hold the party key, and Add to Home Screen
+// would use it instead of this page's address. Without one, the shortcut is this page, key and all.
 carryIdentity();
 // The key pair for private messages: made once and kept in this browser (link.js has the scheme).
 const dmKP = (() => {
@@ -497,8 +500,7 @@ setInterval(() => {
 }, 200);
 
 // Keep the screen on while watching (Safari 16.4+).
-let wakeLock = null;
-async function keepAwake() { try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) { /* not allowed */ } }
+function keepAwake() { updateWake(); } // see "keep the screen on" below
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (started) keepAwake();
@@ -1249,3 +1251,23 @@ if (!invite.k) {
   openProfile(true);
 }
 
+
+// ------------------------------------------------------------------ keep the screen on
+// While a video plays or a game is on, ask the browser not to dim and lock the screen (Screen Wake Lock: iOS 16.4+,
+// recent Chrome and Firefox). The browser drops the lock whenever the page is hidden, so it's asked for again.
+let wakeLock = null;
+function wantAwake() {
+  const g = Games.state();
+  return (!!state && state.playing) || (!!g && !!g.gameId && g.phase !== 'OVER');
+}
+async function updateWake() {
+  if (!('wakeLock' in navigator)) return;
+  const want = wantAwake() && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!want && wakeLock) { const l = wakeLock; wakeLock = null; await l.release(); }
+  } catch (e) { wakeLock = null; /* refused (low battery, no gesture yet): try again next time */ }
+}
+setInterval(updateWake, 2000);
+document.addEventListener('visibilitychange', updateWake);
+document.addEventListener('click', updateWake);
