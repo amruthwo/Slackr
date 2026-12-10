@@ -599,10 +599,13 @@ private fun Panel(party: Party, modifier: Modifier) {
     val dms by party.dms.collectAsState()
     var talkingTo by rememberSaveable { mutableStateOf<String?>(null) }
     val unreadDm = unreadDms(dms)
+    val game by party.game.collectAsState()
+    val gameWaits = gameWaitingOn(game, me.nodeId)
     Column(modifier.imePadding()) {
         // Icon tabs, each in its own brand color (and the underline in the selected one's).
         val tabs = listOf(Triple(Glyphs.Chat, "Chat", BrandColors.Blue), Triple(Glyphs.Queue, "Up next", BrandColors.Yellow),
-            Triple(Glyphs.Library, "Library", BrandColors.Red), Triple(Glyphs.People, "People", BrandColors.Green))
+            Triple(Glyphs.Library, "Library", BrandColors.Red), Triple(Glyphs.People, "People", BrandColors.Green),
+            Triple(Glyphs.Quiz, "Games", BrandColors.Blue))
         PrimaryTabRow(
             selectedTabIndex = tab,
             indicator = {
@@ -614,7 +617,8 @@ private fun Panel(party: Party, modifier: Modifier) {
                 Tab(i == tab, onClick = { tab = i }, modifier = Modifier.height(48.dp)) {
                     androidx.compose.material3.BadgedBox(badge = {
                         val n = when (i) { 0 -> unread; 3 -> unreadDm; else -> 0 }
-                        if (n > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) {
+                        if (i == 4 && gameWaits && tab != 4) androidx.compose.material3.Badge(containerColor = BrandColors.Red)
+                        else if (n > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) {
                             Text(if (n > 99) "99+" else "$n")
                         }
                     }) {
@@ -627,7 +631,8 @@ private fun Panel(party: Party, modifier: Modifier) {
             0 -> ChatTab(party, Modifier.weight(1f))
             1 -> UpNext(party, adder, onLibrary = { tab = 2 })
             2 -> LibraryTab(adder, suggest = !rememberPerms(party).addsDirectly)
-            else -> People(party, onMessage = { talkingTo = it })
+            3 -> People(party, onMessage = { talkingTo = it })
+            else -> GamesTab(party, Modifier.weight(1f))
         }
         talkingTo?.let { DmSheet(party, it, onClose = { talkingTo = null }) }
         QueueAdderDialogs(adder)

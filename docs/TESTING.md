@@ -144,3 +144,32 @@ On devices (needs three: host, bridge, and someone joining through the bridge)
 - [ ] Owner → ⋮ on someone → Make them the owner: they get the shield; the old owner stays a moderator.
 - [ ] Force-stop the app on a joiner, reopen it: Home says it rejoins the party when it's nearby, and it does.
 - [ ] Play a video twice from behind B: the second time it comes from B's copy (fast, even if whoever added it left).
+
+## Games: Trivial Dispute
+
+Automated
+- `TriviaTest`: a whole game (votes, early reveal, points for difficulty and speed, easy to hard, no repeats, the
+  winner, awards for everyone and the day's board), late answers, disputes (once each, changing nothing), the final
+  round's double points, the board resetting at midnight, true/false order, and the bank.
+- `BridgeTest.triviaAcrossTheMesh`: a game started two hops out; the countdown agrees across clocks seconds apart,
+  everyone voting starts the round at once, everyone answering reveals at once, and the same scores everywhere.
+- `tools/webtest/games_test.py`: a whole game in the browser against the demo host (two browsers and the host),
+  with a screenshot of each moment: lobby, vote, question, reveal, dispute stamp, race, final round and awards.
+- `Screenshots.gameReveal/gameScores/gameOver`: the Android screens, light and dark, drawn off-device.
+
+On devices
+- [ ] Games tab → Quick → Start: everyone's Games tab gets a red dot; the chat says who started it.
+- [ ] Vote: counts update live; when everyone has voted the round starts straight away.
+- [ ] The countdown matches on a phone and an iPhone side by side.
+- [ ] Answer on each: "Locked in"; when everyone has, the answer shows with who picked what.
+- [ ] Scores between rounds; at the end the winner is in chat, and Today's board shows on everyone.
+- [ ] The video keeps playing smoothly throughout (and stays in sync).
+- [ ] Moderated mode: only moderators see Start; a muted person can still answer.
+- [ ] Host leaves mid-game with a handover: the game ends, but today's board carries over to the new host.
+- [ ] Your character thinks, then looks smug once you've answered; cheers and hops when right (with confetti and a
+      buzz), facepalms and wobbles when wrong.
+- [ ] The countdown squiggles harder near the end, and the phone ticks for the last five seconds if you haven't answered.
+- [ ] "I dispute this": a DISPUTED stamp thumps onto everyone's question, and chat gets a line. Scores don't change.
+- [ ] Between rounds the characters race to their scores; the final round says double points.
+- [ ] The end: confetti in the winner's colors, the announcer's verdict, and an award for everyone who played.
+- [ ] Settings → Accessibility → Remove animations: everything still works, with nothing moving.

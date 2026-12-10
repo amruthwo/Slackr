@@ -115,6 +115,11 @@ class PartyClient(
 
     private val _mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState())
     override val mod: StateFlow<io.github.amruthwo.slackr.core.ModState> = _mod
+    private val _game = MutableStateFlow(io.github.amruthwo.slackr.core.GameState())
+    override val game: StateFlow<io.github.amruthwo.slackr.core.GameState> = _game
+    override fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd) = send(cmd)
+    @Volatile private var lastGameVersion = -1L
+
     override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) =
         send(keys?.let { io.github.amruthwo.slackr.core.ModSig.sign(cmd, it, System.currentTimeMillis()) } ?: cmd)
 
@@ -322,7 +327,7 @@ class PartyClient(
             mesh = io.github.amruthwo.slackr.core.Mesh(info?.meshId ?: meshId.orEmpty(), info?.name.orEmpty(), meshKey,
                 System.currentTimeMillis(), _me.value.nodeId),
             playlist = _playlist.value, state = st, positionMs = st.positionAt(oldMesh), oldMeshNs = oldMesh, atLocalNs = local,
-            chat = _chat.value, mod = _mod.value, oldHost = hostId, term = maxOf(hostTerm, st.term),
+            chat = _chat.value, mod = _mod.value, oldHost = hostId, term = maxOf(hostTerm, st.term), daily = _game.value.daily,
         )
         platform.log("the host went quiet: taking over (term ${t.term + 1})")
         stop() // frees this phone's ports for hosting
@@ -371,6 +376,7 @@ class PartyClient(
                 clock.reset()
                 lastState = null
                 lastPlaylistVersion = -1
+                lastGameVersion = -1
                 pending = target
                 t.send(Wire.encode(Hello(profile = _me.value, appVersion = platform.build.versionName,
                     capabilities = Capabilities(canHost = relay != null, fullFlavor = platform.fullFlavor),
@@ -452,6 +458,7 @@ class PartyClient(
                     sayWhere(t)
                 }
                 is io.github.amruthwo.slackr.core.Heirs -> _heirs.value = msg.heirs
+                is io.github.amruthwo.slackr.core.GameState -> if (msg.version > lastGameVersion) { lastGameVersion = msg.version; _game.value = msg }
                 // The host is about to leave on purpose: once it's gone, whoever it named takes over at once.
                 is io.github.amruthwo.slackr.core.Handover -> handoverTo = msg.heir
                 is Refuse -> {

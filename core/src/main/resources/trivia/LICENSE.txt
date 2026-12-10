@@ -1,0 +1,11 @@
+Trivia questions
+
+The questions in questions.json come from the Open Trivia Database (https://opentdb.com), made by
+PIXELTAIL GAMES LLC and its contributors, and are licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes: category names shortened, duplicates removed, and the questions put into one file with an id each
+(tools/trivia/build_bank.py). This file of questions, as changed, is shared under the same license.
+
+The rest of Slackr is GPL-3.0-or-later; these questions are a separate work under CC BY-SA 4.0.

@@ -32,7 +32,7 @@ internal class NodeHttp(
     private val webTypes = mapOf(
         "html" to "text/html; charset=utf-8", "js" to "text/javascript; charset=utf-8", "css" to "text/css; charset=utf-8",
         "png" to "image/png", "svg" to "image/svg+xml", "webmanifest" to "application/manifest+json",
-        "json" to "application/json", "webp" to "image/webp",
+        "json" to "application/json", "webp" to "image/webp", "ttf" to "font/ttf",
     )
 
     private fun withToken(url: String) = "$url?a=$mediaToken"
@@ -108,7 +108,7 @@ internal class NodeHttp(
             val html = src.open(0).use { it.readBytes() }.toString(Charsets.UTF_8).replace("{{V}}", v)
             return HttpResponse.Body(Source.bytes(html.toByteArray(), type))
         }
-        val cache = if (name.startsWith("icons/")) CachePolicy.LONG else CachePolicy.NEVER
+        val cache = if (name.startsWith("icons/") || name.startsWith("fonts/")) CachePolicy.LONG else CachePolicy.NEVER
         return HttpResponse.Body(Source(src.length, type, cache, open = src.open))
     }
 }

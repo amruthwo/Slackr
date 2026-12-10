@@ -66,7 +66,7 @@ class Screenshots {
         for (dark in listOf(false, true)) {
             File(out, "$name-${if (dark) "dark" else "light"}.png").also { it.parentFile.mkdirs() }.let { f ->
                 captureRoboImage(f) {
-                    SlackrTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT) { Surface(Modifier.fillMaxSize()) { content() } }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalReducedMotion provides true) { SlackrTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT) { Surface(Modifier.fillMaxSize()) { content() } } }
                 }
             }
         }
@@ -121,6 +121,8 @@ class Screenshots {
         override fun burst(emoji: String) {}
         override val mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState(owner = "host"))
         override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) {}
+        override val game = MutableStateFlow(io.github.amruthwo.slackr.core.GameState())
+        override fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd) {}
         override val dms = MutableStateFlow(emptyList<io.github.amruthwo.slackr.core.DmMsg>())
         override fun sendDm(to: String, text: String, replyTo: String?) = false
         override fun dmSafetyCode(nodeId: String): String? = null
@@ -172,6 +174,40 @@ class Screenshots {
     }
 
     // ------------------------------------------------------------------ screens
+
+    // Trivial Dispute: a question being revealed, the race between rounds, and the awards at the end.
+    private fun gameParty(g: io.github.amruthwo.slackr.core.GameState) = demoParty().also { it.game.value = g }
+    private val gameNames = people.associate { it.profile.nodeId to it.profile.name }
+    private val q = io.github.amruthwo.slackr.core.ShownQuestion("q1", "Film", 1,
+        "In The Lord of the Rings: The Two Towers, where are the orcs taking the hobbits?", listOf("Mordor", "Moria", "Rivendell", "Isengard"))
+
+    @Test fun gameReveal() = shot("16-game-reveal") {
+        GamesTab(gameParty(io.github.amruthwo.slackr.core.GameState(version = 5, gameId = "g", phase = io.github.amruthwo.slackr.core.GamePhase.REVEAL,
+            startedBy = "host", round = 2, rounds = 3, number = 3, perRound = 5, category = "Film", question = q, correct = 3, final = false,
+            deadlineMeshNs = Long.MAX_VALUE / 2, phaseMs = 5_000, picks = mapOf("me" to 3, "host" to 0, "a2" to 3, "w1" to 1),
+            gained = mapOf("me" to 290, "a2" to 220), streaks = mapOf("me" to 3, "a2" to 1), disputes = emptyList(),
+            scores = mapOf("me" to 1240, "host" to 830, "a2" to 990, "w1" to 300), names = gameNames,
+            quip = "Caffeinated Capybara is on fire: 3 in a row.")))
+    }
+
+    @Test fun gameScores() = shot("17-game-scores") {
+        GamesTab(gameParty(io.github.amruthwo.slackr.core.GameState(version = 6, gameId = "g", phase = io.github.amruthwo.slackr.core.GamePhase.SCORES,
+            startedBy = "host", round = 2, rounds = 3, perRound = 5, deadlineMeshNs = Long.MAX_VALUE / 2, phaseMs = 7_000,
+            scores = mapOf("me" to 1240, "host" to 830, "a2" to 990, "w1" to 300), names = gameNames,
+            quip = "Caffeinated Capybara leads. Timezone Goldfish has fallen to last place. Thoughts and prayers.")))
+    }
+
+    @Test fun gameOver() = shot("18-game-over") {
+
+        fun aw(id: String, kind: io.github.amruthwo.slackr.core.AwardKind, t: String, l: String) = io.github.amruthwo.slackr.core.Award(id, kind, t, l)
+        GamesTab(gameParty(io.github.amruthwo.slackr.core.GameState(version = 9, gameId = "g", phase = io.github.amruthwo.slackr.core.GamePhase.OVER,
+            startedBy = "host", round = 3, rounds = 3, scores = mapOf("me" to 2140, "host" to 1630, "a2" to 1990, "w1" to 300), names = gameNames,
+            winners = listOf("me"), quip = "Caffeinated Capybara wins with 2140! Please be humble about it. (They won't.)",
+            awards = listOf(aw("me", io.github.amruthwo.slackr.core.AwardKind.CHAMPION, "Champion", "2140 points. Insufferable, probably."),
+                aw("a2", io.github.amruthwo.slackr.core.AwardKind.ON_FIRE, "On fire", "5 right in a row."), aw("host", io.github.amruthwo.slackr.core.AwardKind.LITIGATOR, "Litigator", "Disputed 4. Won none."),
+                aw("w1", io.github.amruthwo.slackr.core.AwardKind.CONFIDENTLY_WRONG, "Confidently wrong", "Wrong in 0.8 s, with conviction.")),
+            daily = io.github.amruthwo.slackr.core.Daily("2026-12-09", mapOf("me" to 2140, "a2" to 1990, "host" to 1630, "w1" to 300), mapOf("me" to 1), gameNames))))
+    }
 
     @Test fun welcome() = shot("01-welcome") { WelcomeScreen(me, onDone = {}) }
 

@@ -177,7 +177,7 @@ internal class Bridge(
         when (msg) {
             is Down -> deliver(msg)
             is PlaybackState, is PlaylistState, is Roster, is ChatMsg, is ModState,
-            is io.github.amruthwo.slackr.core.Heirs, is io.github.amruthwo.slackr.core.Handover ->
+            is io.github.amruthwo.slackr.core.Heirs, is io.github.amruthwo.slackr.core.Handover, is io.github.amruthwo.slackr.core.GameState ->
                 children.values.forEach { if (it.admitted) it.sendText(text) }
             // Not back to whoever started them.
             is Typing -> children.values.forEach { if (it.admitted && it.nodeId != msg.nodeId) it.sendText(text) }

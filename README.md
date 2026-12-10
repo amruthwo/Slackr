@@ -22,7 +22,7 @@ browser. There's no server, no cloud and no account; nothing leaves the group.
 playlist, watch in sync, chat beside the video and message people privately (end to end), on Android and in
 the browser. Parties can be open or moderated, and a joined phone can extend the party with its own hotspot
 for people out of the host's range. If the host leaves, another phone takes over and the video keeps playing.
-Downloads come next.
+Between videos (or during them) there's Trivial Dispute, a trivia game. Downloads come next.
 
 ## Features
 
@@ -61,6 +61,15 @@ the video, and `@1:23` timestamps that jump everyone to that moment. Private mes
 host passes them on but can't read them, and a safety code on both screens shows nobody's in between.
 
 **🕸️ Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
+
+**🧠 Trivial Dispute (now)**: trivia night, where everyone answers on their own screen on one countdown. Vote on a
+category each round (three on offer, or a bit of everything); questions go from easy to hard, harder ones are worth
+more, quick answers earn a bonus and the final round counts double. A game-show announcer with opinions, a cast of
+characters who cheer and facepalm along with you, streaks, a race between rounds, awards for everyone (including
+"Confidently wrong"), and an "I dispute this" button that changes nothing. A daily board for the party resets at
+midnight.
+About 5,000 questions from the Open Trivia Database, on the phone, so it works offline. The video keeps playing,
+and nobody has to play.
 
 **🛡️ Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
 moderators run the playlist. Moderators can mute (60 s, 5 min or until lifted), remove and ban people, pin a
@@ -111,3 +120,9 @@ Slackr is for people's own devices and videos; respect the terms of the sites yo
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The trivia questions come from the [Open Trivia Database](https://opentdb.com) and are shared under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); see
+[core/src/main/resources/trivia/LICENSE.txt](core/src/main/resources/trivia/LICENSE.txt). The games' display font is
+[Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano, under the SIL Open Font License
+([app/src/main/assets/web/fonts/LilitaOne-OFL.txt](app/src/main/assets/web/fonts/LilitaOne-OFL.txt)).

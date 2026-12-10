@@ -15,5 +15,7 @@ data class RoomSnapshot(
     val chat: List<ChatMsg> = emptyList(),
     /** The party's rules: mode, moderators, bans and so on. */
     val mod: ModState? = null,
+    /** Today's trivia board. */
+    val daily: Daily? = null,
     val savedAtMs: Long = 0,
 )

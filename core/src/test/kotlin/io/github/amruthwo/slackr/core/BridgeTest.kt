@@ -390,6 +390,47 @@ class BridgeTest {
     }
 
     /** SPEC §6.2: a bridge keeps what it passes on, so a video outlives whoever added it and later requests stay local. */
+    @Test fun triviaAcrossTheMesh() {
+        if (TriviaBank.questions.isEmpty()) return // built before the bank was added
+        host()
+        val d = join("Dee", root, skewNs = -4_000_000_000L)
+        val b = join("Bridge", root, skewNs = 3_000_000_000L, bridge = true)
+        waitFor("bridge in") { b.party.status.value == LinkStatus.CONNECTED && b.party.meshNow() != null }
+        val c = join("Cee", b, skewNs = 7_000_000_000L)
+        val all = listOf(root, d, b, c)
+        waitFor("rosters") { all.all { it.party.roster.value.size == 4 && it.party.meshNow() != null } }
+
+        // Cee, two hops out, starts it; everyone sees the vote.
+        c.party.gameCmd(GameCmd(GameAction.START, rounds = 1, perRound = 2))
+        waitFor("voting everywhere") { all.all { it.party.game.value.phase == GamePhase.VOTING } }
+        val cat = c.party.game.value.categories.first()
+        // Everyone votes the same: the round starts at once, without waiting out the clock.
+        all.forEach { it.party.gameCmd(GameCmd(GameAction.VOTE, category = cat)) }
+        waitFor("question everywhere") { all.all { it.party.game.value.phase == GamePhase.QUESTION } }
+        val g = c.party.game.value
+        assertEquals(cat, g.category)
+        // The countdown ends at the same mesh moment everywhere, so the time left agrees across skewed clocks.
+        val left = all.map { (it.party.game.value.deadlineMeshNs - it.party.meshNow()!!) / 1e6 }
+        println("time left on each screen: ${left.map { "%.0f".format(it) }}")
+        assertTrue(left.max() - left.min() < 50, "countdowns differ: $left")
+
+        // Everyone answers A; once all four have, it reveals early. The same result reaches everyone.
+        repeat(2) { n ->
+            val q = c.party.game.value.question!!
+            all.forEach { it.party.gameCmd(GameCmd(GameAction.ANSWER, questionId = q.id, pick = 0)) }
+            waitFor("reveal ${n + 1}") { all.all { it.party.game.value.phase == GamePhase.REVEAL && it.party.game.value.question?.id == q.id } }
+            val r = c.party.game.value
+            assertEquals(4, r.picks.size)
+            all.forEach { assertEquals(r.scores, it.party.game.value.scores) }
+            // Wait out the reveal (5 s) for the next question, or the end.
+            waitFor("next", 8_000) { all.all { it.party.game.value.phase != GamePhase.REVEAL } }
+        }
+        waitFor("over") { all.all { it.party.game.value.phase == GamePhase.OVER } }
+        val over = d.party.game.value
+        assertEquals(4, over.daily.names.size)
+        assertTrue(root.party.chat.value.any { it.text.contains("Trivial Dispute") }, "a note in chat")
+    }
+
     @Test fun bridgesCacheWhatTheyPassOn() {
         val file = ByteArray(3_000_000) { (it * 31 + it / 7).toByte() }
         val hash = sha256(file).toHex()

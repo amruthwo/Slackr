@@ -176,6 +176,44 @@ class PartyHost(
         return true
     }
 
+    // ------------------------------------------------------------------ games (trivia night)
+
+    private val trivia = io.github.amruthwo.slackr.core.TriviaGame(nowNs = platform::nowNs, present = { _roster.value.map { it.profile.nodeId } })
+    private val _game = MutableStateFlow(io.github.amruthwo.slackr.core.GameState())
+    override val game: StateFlow<io.github.amruthwo.slackr.core.GameState> = _game
+
+    override fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd) = gameFrom(_me.value, cmd)
+
+    /** Who may start or stop a game: as with the playlist (anyone in open mode, moderators in moderated), never if muted. */
+    private fun mayRunGames(nodeId: String) =
+        moderation.muted(nodeId) == null && (moderation.state.mode == io.github.amruthwo.slackr.core.PartyMode.OPEN || moderation.isMod(nodeId))
+
+    private fun gameFrom(p: Profile, cmd: io.github.amruthwo.slackr.core.GameCmd) {
+        when (cmd.action) {
+            io.github.amruthwo.slackr.core.GameAction.START -> if (mayRunGames(p.nodeId) &&
+                trivia.start(p.nodeId, p.name, cmd.rounds ?: 3, cmd.perRound ?: 5)) note("${p.name} started Trivial Dispute.")
+            io.github.amruthwo.slackr.core.GameAction.VOTE -> trivia.vote(p.nodeId, p.name, cmd.category ?: return)
+            io.github.amruthwo.slackr.core.GameAction.ANSWER -> trivia.answer(p.nodeId, p.name, cmd.questionId ?: return, cmd.pick ?: return)
+            io.github.amruthwo.slackr.core.GameAction.DISPUTE -> trivia.dispute(p.nodeId, p.name, cmd.questionId ?: return)
+            io.github.amruthwo.slackr.core.GameAction.END ->
+                if (p.nodeId == trivia.state.startedBy || moderation.isMod(p.nodeId)) trivia.end()
+        }
+    }
+
+    private fun gameChanged(s: io.github.amruthwo.slackr.core.GameState) {
+        val was = _game.value
+        _game.value = s
+        broadcast(s)
+        if (s.phase == io.github.amruthwo.slackr.core.GamePhase.OVER && was.phase != io.github.amruthwo.slackr.core.GamePhase.OVER && s.gameId == was.gameId) {
+            val names = s.winners.map { s.names[it] ?: nameOf(it) }
+            note(when {
+                names.isEmpty() -> "Trivial Dispute is over."
+                names.size == 1 -> "🏆 ${names[0]} won Trivial Dispute with ${s.scores[s.winners[0]]} points."
+                else -> "🏆 ${names.joinToString(" and ")} tied at Trivial Dispute with ${s.scores[s.winners[0]]} points each."
+            })
+        }
+    }
+
     // ------------------------------------------------------------------ heirs and handing over (SPEC §5.1)
 
     @Volatile private var lastHeirs: io.github.amruthwo.slackr.core.Heirs? = null
@@ -280,6 +318,8 @@ class PartyHost(
     })
 
     init {
+        trivia.onState = ::gameChanged
+        trivia.onNote = { note(it) }
         sequencer.onPlaylist = { p -> _playlist.value = p; broadcast(p) }
         sequencer.onState = { s -> _state.value = s; broadcast(s) }
     }
@@ -311,6 +351,8 @@ class PartyHost(
             sequencer.resume(t.playlist, t.state, t.positionMs + if (t.state.playing) elapsed else 0)
             room.restore(t.chat)
             _chat.value = room.history()
+            trivia.restoreDaily(t.daily)
+            _game.value = trivia.state
             platform.log("took over hosting (term $term)")
         }
         restore?.let {
@@ -319,11 +361,14 @@ class PartyHost(
             sequencer.restore(it.playlist, it.positionMs)
             room.restore(it.chat)
             _chat.value = room.history()
+            trivia.restoreDaily(it.daily)
+            _game.value = trivia.state
         }
         thread(name = "sequencer-tick", isDaemon = true) {
             var n = 0
             while (!stopped) {
                 sequencer.tick()
+                trivia.tick()
                 if (n % 10 == 0 && moderation.expire()) modChanged()
                 if (n % 50 == 0) platform.relayCache?.let { sequencer.holding(_me.value.nodeId, it.holding()) }
                 if (n++ % 20 == 0) refreshRoster()
@@ -368,7 +413,7 @@ class PartyHost(
     /** The room as it stands, to save and reopen later. */
     fun snapshot(nowWallMs: Long = System.currentTimeMillis()) = RoomSnapshot(
         mesh = meshValue, playlist = _playlist.value, positionMs = _state.value.positionAt(platform.nowNs()),
-        chat = room.history(), savedAtMs = nowWallMs, mod = moderation.state,
+        chat = room.history(), savedAtMs = nowWallMs, mod = moderation.state, daily = trivia.state.daily,
     )
 
     private fun chatChanged(m: ChatMsg) {
@@ -539,6 +584,7 @@ class PartyHost(
             is io.github.amruthwo.slackr.core.Cmd -> playlistCmd(from, msg)
             is io.github.amruthwo.slackr.core.ModCmd -> if (trusted(peer, msg)) applyMod(from, msg)
             is io.github.amruthwo.slackr.core.Reach -> { peer.reach = msg; refreshHeirs() }
+            is io.github.amruthwo.slackr.core.GameCmd -> gameFrom(from, msg)
             is io.github.amruthwo.slackr.core.Holding -> sequencer.holding(from.nodeId, msg.hashes.take(500))
             is Ready -> sequencer.ready(from.nodeId, msg.itemId)
             is NodeStats -> {
@@ -599,6 +645,7 @@ class PartyHost(
         peer.send(ChatHistory(room.history()))
         peer.send(modOut())
         peer.send(lastHeirs ?: heirs())
+        peer.send(trivia.state)
         sequencer.join(nodeId, hops = peer.hops, watching = !peer.web)
         refreshRoster(force = true)
         postbox.collect(nodeId, System.currentTimeMillis()).forEach(peer::send) // messages that came while they were away
@@ -696,4 +743,5 @@ data class Takeover(
     val mod: io.github.amruthwo.slackr.core.ModState,
     val oldHost: String,
     val term: Long,
+    val daily: io.github.amruthwo.slackr.core.Daily? = null,
 )

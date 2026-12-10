@@ -100,7 +100,12 @@ fun main(args: Array<String>) {
             Thread.sleep(200)
             val lines = runCatching { cmds.readLines() }.getOrDefault(emptyList())
             lines.drop(done).filter { it.isNotBlank() }.forEach { line ->
-                runCatching { host.moderate(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.ModCmd.serializer(), line)) }
+                // A line with "g": 1 is a game move as the host; anything else a moderation request.
+                runCatching {
+                    if (line.contains("\"g\":1") || line.contains("\"g\": 1"))
+                        host.gameCmd(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.GameCmd.serializer(), line))
+                    else host.moderate(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.ModCmd.serializer(), line))
+                }
                     .onFailure { println("bad command: $line ($it)") }
             }
             done = lines.size

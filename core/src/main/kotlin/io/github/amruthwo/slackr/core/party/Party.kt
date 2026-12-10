@@ -103,6 +103,9 @@ interface Party {
 
     /** The party's mode, moderators, mutes, suggestions and so on (from the host). */
     val mod: StateFlow<io.github.amruthwo.slackr.core.ModState>
+    /** Trivia night (and later games): what's on, as the host runs it. */
+    val game: StateFlow<io.github.amruthwo.slackr.core.GameState>
+    fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd)
     /** A moderation request; the host checks it's allowed. */
     fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd)
 

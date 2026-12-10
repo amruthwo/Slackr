@@ -23,6 +23,7 @@ const ICON = {
   bookmark: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z',
   chat: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z',
   queue: 'M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z',
+  quiz: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-5.99 13c-.59 0-1.05-.47-1.05-1.05 0-.59.47-1.04 1.05-1.04.59 0 1.04.45 1.04 1.04-.01.58-.45 1.05-1.04 1.05zm2.5-6.17c-.63.93-1.23 1.21-1.56 1.81-.13.24-.18.4-.18 1.18h-1.52c0-.41-.06-1.08.26-1.65.41-.73 1.18-1.16 1.63-1.8.48-.68.21-1.94-1.14-1.94-.88 0-1.32.67-1.5 1.23l-1.37-.57C11.51 5.96 12.52 5 13.99 5c1.23 0 2.08.56 2.51 1.26.37.61.58 1.73.01 2.57z',
   people: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   jumpBack: 'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
   picture: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
@@ -207,8 +208,9 @@ function connect() {
       // A new host (after a takeover) counts versions from the start again, under a higher term.
       case 'playlist': if ((m.term || 0) > (playlist.term || 0) || ((m.term || 0) === (playlist.term || 0) && m.version > playlist.version)) { playlist = m; renderUpNext(); render(); } break;
       case 'dm': receiveDm(m); break;
-      case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); } break;
+      case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); Games.render(); } break;
       case 'held': link = 'held'; render(); break;
+      case 'game': Games.onState(m); break;
       case 'roster': {
         roster = m.members;
         for (const x of roster) { const k = x.profile.dmKey && SlackrLink.unb64(x.profile.dmKey); if (k && k.length === 32) dmKeyBook[x.profile.nodeId] = k; }
@@ -763,6 +765,8 @@ document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () 
   $('#tab-chat').classList.toggle('hidden', tab !== 'chat');
   $('#tab-next').classList.toggle('hidden', tab !== 'next');
   $('#tab-people').classList.toggle('hidden', tab !== 'people');
+  $('#tab-games').classList.toggle('hidden', tab !== 'games');
+  if (tab === 'games') Games.render();
   if (tab === 'chat') { chatSeen = lastSeq(); renderUnread(); scrollChat(true); }
 }));
 
@@ -1149,3 +1153,4 @@ if (profile) {
 } else {
   openProfile(true);
 }
+
