@@ -54,7 +54,7 @@ class PartyClient(
     private val platform: Platform,
     profile: Profile,
     host: String,
-    private val hostPorts: NodePorts = NodePorts(),
+    hostPorts: NodePorts = NodePorts(),
     private val myPorts: NodePorts = NodePorts(),
     private val meshId: String? = null,
     /** From the invitation: the link is sealed with it, and media URLs carry a token made from it. */
@@ -68,9 +68,28 @@ class PartyClient(
     private val connect: (InetSocketAddress, Int) -> Socket = { addr, timeout -> Socket().also { it.connect(addr, timeout) } },
     /** This device's key pair for private messages (none: it can't send or get them). */
     private val dmKeys: io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair? = null,
+    /**
+     * Be a bridge (SPEC §3.1): others can join the party through this phone, on [myPorts] (phones on the peer
+     * port, browsers on the HTTP port), when it's on another network than the host, e.g. running its own hotspot.
+     */
+    private val bridge: Boolean = false,
+    /** This device's node key: its moderation requests go out signed (SPEC §7). */
+    private val keys: io.github.amruthwo.slackr.core.NodeKeys? = null,
+    /**
+     * The host went quiet and this phone is next in line (SPEC §5.1): start hosting with this. This client has
+     * stopped by then, so its ports are free. Null: never take over.
+     */
+    private val onTakeOver: ((Takeover) -> Unit)? = null,
+    /** This phone's own hotspot (extending the party) and its address there, for others to find it if it takes over. */
+    private val reachWifi: () -> Pair<WifiCredentials, String?>? = { null },
 ) : Party {
     override val isHost = false
-    override val hostAddress: String = host
+    private val originalHost = host
+    private val originalPorts = hostPorts
+    /** The phone this one is linked to: the host, a bridge, or whoever took over. */
+    @Volatile private var hostPorts = hostPorts
+    @Volatile private var parentHost = host
+    override val hostAddress: String get() = parentHost
     private val _me = MutableStateFlow(profile)
     override val me: StateFlow<Profile> = _me
     private val _mesh = MutableStateFlow<MeshInfo?>(null)
@@ -96,7 +115,8 @@ class PartyClient(
 
     private val _mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState())
     override val mod: StateFlow<io.github.amruthwo.slackr.core.ModState> = _mod
-    override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) = send(cmd)
+    override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) =
+        send(keys?.let { io.github.amruthwo.slackr.core.ModSig.sign(cmd, it, System.currentTimeMillis()) } ?: cmd)
 
     /** Every DM key seen in this party, so a message still opens after its sender has left. */
     private val dmKeyBook = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
@@ -126,21 +146,61 @@ class PartyClient(
     @Volatile private var lastState: PlaybackState? = null
     @Volatile private var lastPlaylistVersion = -1L
 
+    private val parentBase get() = "http://$hostAddress:${hostPorts.http}"
+    private val relay: Bridge? = if (!bridge) null else Bridge(
+        platform, meshKey, myPorts.peer,
+        sendUp = { text -> if (transport != null) outbox.offer(text) },
+        meshNow = { local -> if (clock.isReady && _status.value == LinkStatus.CONNECTED) clock.toServer(local) else null },
+        myId = profile.nodeId,
+        banned = { id -> id in _mod.value.bans },
+    )
+    /** Announces the party on this phone's networks (it's extending the party), so phones nearby see it. */
+    private val beacons = io.github.amruthwo.slackr.core.net.BeaconSender({
+        val m = _mesh.value
+        if (relay == null || m == null || _status.value != LinkStatus.CONNECTED) null
+        else io.github.amruthwo.slackr.core.net.LanBeacon(meshId = m.meshId, name = m.name, hostName = _me.value.name,
+            hostEmoji = _me.value.emoji, people = _roster.value.size, peerPort = relay.boundPort, httpPort = http.boundPort)
+    })
+
+    /** Extending the party: say so on the local networks every 2 s (or stop). */
+    fun announce(on: Boolean) { if (on && relay != null) beacons.start() else beacons.stop() }
+
+    /** People who joined through this phone (it's a bridge). */
+    val bridged get() = relay?.people ?: 0
+    /** The port phones join this bridge on. */
+    val bridgePort get() = relay?.boundPort ?: 0
+
+    /** Videos this phone doesn't have: from whoever behind this bridge added it, or else from the parent. */
+    private fun mediaUpstream(contentHash: String): String? {
+        val r = relay ?: return null
+        val item = _playlist.value.items.firstOrNull { it.contentHash == contentHash }
+        item?.sources?.forEach { src -> r.mediaBaseFor(src)?.let { return "$it/media/$contentHash" } }
+        return "$parentBase/media/$contentHash"
+    }
+
     private val http = HttpServer(
         myPorts.http,
-        resolve = NodeHttp(platform, upstream = { null }, serveWeb = false, mediaToken = mediaToken)::resolve,
-        onWebSocket = { it.close() },
+        resolve = NodeHttp(platform, upstream = ::mediaUpstream, serveWeb = bridge, mediaToken = mediaToken,
+            parent = if (bridge) ({ parentBase.takeIf { _status.value == LinkStatus.CONNECTED } }) else null)::resolve,
+        onWebSocket = { t -> relay?.webSocket(t) ?: t.close() },
         log = platform::log,
     )
 
     fun start() {
+        // A whole copy just came in: tell the host now, so the video outlives whoever added it.
+        if (relay != null) platform.relayCache?.onCached = { _ ->
+            platform.relayCache?.holding()?.let { send(io.github.amruthwo.slackr.core.Holding(it.take(500))) }
+        }
         runCatching { http.start() }.onFailure { platform.log("couldn't serve media on ${myPorts.http}: $it") }
+        relay?.let { r -> runCatching { r.start() }.onFailure { platform.log("couldn't bridge on ${myPorts.peer}: $it") } }
         thread(name = "party-link", isDaemon = true) { linkLoop() }
     }
 
     override fun stop() {
         stopped = true
+        beacons.stop()
         transport?.close()
+        relay?.stop()
         http.stop()
         _status.value = LinkStatus.STOPPED
     }
@@ -151,7 +211,8 @@ class PartyClient(
     override fun clockInfo() = ClockInfo(clock.isReady, clock.offsetNs, clock.bestRttNs, clock.sampleCount)
 
     override fun mediaUrl(contentHash: String): String =
-        if (platform.localMedia(contentHash) != null) "http://127.0.0.1:${http.boundPort}/media/$contentHash?a=$mediaToken"
+        // Through this phone's own server when it keeps copies: it plays from its cache as that fills (SPEC §6.2).
+        if (platform.localMedia(contentHash) != null || (relay != null && platform.relayCache != null)) "http://127.0.0.1:${http.boundPort}/media/$contentHash?a=$mediaToken"
         else "http://$hostAddress:${hostPorts.http}/media/$contentHash?a=$mediaToken"
 
     override fun command(cmd: Cmd) = send(cmd)
@@ -205,34 +266,114 @@ class PartyClient(
 
     // ------------------------------------------------------------------ link
 
+    // ------------------------------------------------------------------ losing the host, and finding who takes over (SPEC §5.1)
+
+    private val _heirs = MutableStateFlow<List<io.github.amruthwo.slackr.core.Heir>>(emptyList())
+    /** Who takes over if the host goes quiet, in order. */
+    val heirs: StateFlow<List<io.github.amruthwo.slackr.core.Heir>> = _heirs
+    private val _lostHost = MutableStateFlow(false)
+    /** The host has gone quiet: looking for whoever takes over. */
+    val lostHost: StateFlow<Boolean> = _lostHost
+    @Volatile private var hostId = ""
+    @Volatile private var hostSignKey: String? = null
+    @Volatile private var hostTerm = 0L
+    /** The host said it's leaving and this phone takes over. */
+    @Volatile private var handoverTo: String? = null
+    /** When the host was last heard from (this phone's clock); 0 = not yet. */
+    @Volatile private var lastHeardNs = 0L
+    /** The offset to mesh time as last known, kept for taking over after the link has gone. */
+    @Volatile private var lastOffsetNs: Long? = null
+
+    private data class Target(val host: String, val ports: NodePorts)
+
+    /** Where to look for the host now: the heirs (whoever the host named first), then where it was. */
+    private fun candidates(): List<Target> {
+        val me = _me.value.nodeId
+        val hs = ordered().filter { it.nodeId != me }
+        return hs.flatMap { h -> (listOfNotNull(h.hotspotHost) + h.addresses).distinct().map { Target(it, NodePorts(h.peerPort, h.httpPort)) } } +
+            Target(originalHost, originalPorts) + Target(parentHost, hostPorts)
+    }
+
+    private fun ordered(): List<io.github.amruthwo.slackr.core.Heir> {
+        val hs = _heirs.value
+        val named = handoverTo ?: return hs
+        return hs.filter { it.nodeId == named } + hs.filter { it.nodeId != named }
+    }
+
+    /**
+     * Next in line (or named by the host as it left): this phone takes over once the host has been quiet for
+     * [LOST_MS], and [STAGGER_MS] more for each phone ahead of it that hasn't turned up as the new host.
+     */
+    private fun myTurn(quietMs: Long): Boolean {
+        if (onTakeOver == null || relay == null || hostId.isEmpty()) return false
+        val rank = ordered().indexOfFirst { it.nodeId == _me.value.nodeId }.takeIf { it >= 0 } ?: return false
+        if (handoverTo == _me.value.nodeId) return true
+        // Further down the line: only once everyone ahead has been looked for (a phone that was stuck can't jump the queue).
+        return quietMs >= LOST_MS + rank * STAGGER_MS && (rank == 0 || lookedEverywhere)
+    }
+
+    private fun takeOver() {
+        val cb = onTakeOver ?: return
+        val local = platform.nowNs()
+        val oldMesh = lastOffsetNs?.let { local + it } ?: local
+        val st = _state.value
+        val info = _mesh.value
+        val t = Takeover(
+            mesh = io.github.amruthwo.slackr.core.Mesh(info?.meshId ?: meshId.orEmpty(), info?.name.orEmpty(), meshKey,
+                System.currentTimeMillis(), _me.value.nodeId),
+            playlist = _playlist.value, state = st, positionMs = st.positionAt(oldMesh), oldMeshNs = oldMesh, atLocalNs = local,
+            chat = _chat.value, mod = _mod.value, oldHost = hostId, term = maxOf(hostTerm, st.term),
+        )
+        platform.log("the host went quiet: taking over (term ${t.term + 1})")
+        stop() // frees this phone's ports for hosting
+        thread(name = "take-over", isDaemon = true) { cb(t) }
+    }
+
+    /** Since the host went quiet, every candidate has been tried at least once. */
+    @Volatile private var lookedEverywhere = false
+
     private fun linkLoop() {
         var attempt = 0
+        var next = 0
         while (!stopped) {
+            val quietMs = if (lastHeardNs == 0L) 0L else (platform.nowNs() - lastHeardNs) / 1_000_000
+            val finding = handoverTo != null || (lastHeardNs != 0L && quietMs >= LOST_MS)
+            if (finding && !_lostHost.value) { next = 0; lookedEverywhere = false }
+            _lostHost.value = finding
+            if (finding && myTurn(quietMs)) { takeOver(); return }
+            val target = if (!finding) Target(parentHost, hostPorts) else candidates().let { c ->
+                if (next >= c.size) lookedEverywhere = true
+                c[next++ % c.size]
+            }
             try {
-                val socket = connect(InetSocketAddress(hostAddress, hostPorts.peer), 4_000)
+                val socket = connect(InetSocketAddress(target.host, target.ports.peer), if (finding) 1_000 else 4_000)
                 socket.tcpNoDelay = true
-                socket.soTimeout = 15_000
+                // Short while the link is being made (a half-open link to a host that's gone mustn't hold things up).
+                socket.soTimeout = 5_000
                 val t = try {
                     Link.initiate(FrameTransport(socket), meshKey)
                 } catch (e: LinkRefused) {
                     socket.close()
-                    if (e.message == Link.WRONG_PARTY) { _problem.value = e.message; _status.value = LinkStatus.REFUSED; return }
+                    if (e.message == Link.WRONG_PARTY && !finding) { _problem.value = e.message; _status.value = LinkStatus.REFUSED; return }
                     throw e
                 } catch (e: NotAHandshake) {
                     // An older host answering in the clear: show its refusal if it sent one.
                     socket.close()
+                    if (finding) throw e
                     _problem.value = (runCatching { Wire.decode(e.text) }.getOrNull() as? Refuse)?.reason
                         ?: "The party's host has an older version of the app. Ask them to update."
                     _status.value = LinkStatus.REFUSED
                     return
                 }
+                welcomed = { socket.soTimeout = 15_000 }
                 transport = t
                 linkCount++
                 clock.reset()
                 lastState = null
                 lastPlaylistVersion = -1
+                pending = target
                 t.send(Wire.encode(Hello(profile = _me.value, appVersion = platform.build.versionName,
-                    capabilities = Capabilities(canHost = true, fullFlavor = platform.fullFlavor),
+                    capabilities = Capabilities(canHost = relay != null, fullFlavor = platform.fullFlavor),
                     meshId = meshId, httpPort = http.boundPort)))
                 val pinger = thread(name = "party-ping", isDaemon = true) { pingLoop(t) }
                 val sender = thread(name = "party-send", isDaemon = true) { sendLoop(t) }
@@ -242,17 +383,31 @@ class PartyClient(
                     pinger.interrupt()
                     sender.interrupt()
                     outbox.clear()
+                    relay?.dropAll()
                     t.close()
                     transport = null
                 }
                 attempt = 0
             } catch (e: Exception) {
-                if (attempt++ % 10 == 0) platform.log("link to $hostAddress: $e")
+                if (!finding && attempt++ % 10 == 0) platform.log("link to ${target.host}: $e")
             }
             if (stopped || _status.value == LinkStatus.REFUSED) return
             _status.value = LinkStatus.RECONNECTING
-            Thread.sleep(2_000)
+            Thread.sleep(if (handoverTo != null || (lastHeardNs != 0L && (platform.nowNs() - lastHeardNs) / 1_000_000 >= LOST_MS)) 100 else 2_000)
         }
+    }
+
+    @Volatile private var welcomed: () -> Unit = {}
+
+    /** Where the link being made goes: becomes the parent once it welcomes this phone. */
+    @Volatile private var pending: Target? = null
+
+    /** How to reach this phone, and what it holds, for the host (every 10 s). */
+    private fun sayWhere(t: Transport) {
+        val r = relay ?: return
+        val w = reachWifi()
+        t.send(Wire.encode(io.github.amruthwo.slackr.core.Reach(platform.addresses(), r.boundPort, http.boundPort, w?.first, w?.second)))
+        platform.relayCache?.holding()?.takeIf { it.isNotEmpty() }?.let { t.send(Wire.encode(io.github.amruthwo.slackr.core.Holding(it.take(500)))) }
     }
 
     private fun pingLoop(t: Transport) {
@@ -261,6 +416,7 @@ class PartyClient(
             while (!stopped) {
                 val n = seq.getAndIncrement()
                 t.send(Wire.encode(Ping(n, platform.nowNs())))
+                if (n % 10 == 5 && _status.value == LinkStatus.CONNECTED) sayWhere(t)
                 Thread.sleep(if (n < 20) 100 else 1_000)
             }
         } catch (e: InterruptedException) {
@@ -274,14 +430,30 @@ class PartyClient(
         while (!stopped) {
             val text = t.receive() ?: return
             val recvNs = platform.nowNs()
-            when (val msg = Wire.decode(text)) {
-                is Pong -> clock.addSample(msg.clientSendNs, msg.serverRecvNs, msg.serverSendNs, recvNs)
+            val msg = Wire.decode(text) ?: continue
+            lastHeardNs = recvNs
+            when (msg) {
+                is Pong -> {
+                    clock.addSample(msg.clientSendNs, msg.serverRecvNs, msg.serverSendNs, recvNs)
+                    if (clock.isReady) lastOffsetNs = clock.offsetNs
+                }
                 is Welcome -> {
                     _mesh.value = msg.mesh
                     msg.wifi?.let(onWifi)
+                    hostId = msg.sequencer
+                    hostSignKey = msg.signKey
+                    hostTerm = msg.term
+                    handoverTo = null
+                    _lostHost.value = false
+                    pending?.let { parentHost = it.host; hostPorts = it.ports }
+                    welcomed()
                     _problem.value = null
                     _status.value = LinkStatus.CONNECTED
+                    sayWhere(t)
                 }
+                is io.github.amruthwo.slackr.core.Heirs -> _heirs.value = msg.heirs
+                // The host is about to leave on purpose: once it's gone, whoever it named takes over at once.
+                is io.github.amruthwo.slackr.core.Handover -> handoverTo = msg.heir
                 is Refuse -> {
                     _problem.value = msg.reason
                     _status.value = LinkStatus.REFUSED
@@ -300,7 +472,9 @@ class PartyClient(
                 is Typing -> if (msg.nodeId.isNotEmpty()) _typing.value = _typing.value + (msg.nodeId to System.currentTimeMillis())
                 is Burst -> _bursts.tryEmit(msg)
                 is io.github.amruthwo.slackr.core.Dm -> inbox.receive(msg)?.let { _dms.value = inbox.all() }
-                is io.github.amruthwo.slackr.core.ModState -> if (msg.version >= _mod.value.version || msg.owner != _mod.value.owner) _mod.value = msg
+                // Signed by the host this phone joined, or ignored (when the host signs at all).
+                is io.github.amruthwo.slackr.core.ModState -> if ((hostSignKey == null || io.github.amruthwo.slackr.core.ModSig.verify(msg, hostId)) &&
+                    (msg.version >= _mod.value.version || msg.owner != _mod.value.owner)) _mod.value = msg
                 is io.github.amruthwo.slackr.core.Held -> _status.value = LinkStatus.WAITING
                 is Roster -> {
                     msg.members.forEach { m -> io.github.amruthwo.slackr.core.DmBox.decodeKey(m.profile.dmKey)?.let { dmKeyBook[m.profile.nodeId] = it } }
@@ -312,10 +486,15 @@ class PartyClient(
                 }
                 else -> {}
             }
+            relay?.fromParent(text, msg)
         }
     }
 
     companion object {
         const val DEFAULT_PORT = Ports.PEER
+        /** The host counts as gone after this long without a word (it pings back every second). */
+        const val LOST_MS = 5_000L
+        /** How much longer each phone further down the list of heirs waits before taking over. */
+        const val STAGGER_MS = 4_000L
     }
 }

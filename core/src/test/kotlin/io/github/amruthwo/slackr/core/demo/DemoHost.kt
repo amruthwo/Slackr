@@ -79,6 +79,17 @@ fun main(args: Array<String>) {
     }
     val invite = Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "127.0.0.1")
     println("JOIN ${invite.webUrl()}")
+    // And a bridge (a joined phone others join through), whose clock is 2.5 s off, on ports 47651/47652.
+    val bridgePlatform = object : Platform by platform {
+        override fun nowNs() = System.nanoTime() + 2_500_000_000L
+        override fun localMedia(contentHash: String): Source? = null
+        override fun thumbnail(contentHash: String): Source? = null
+    }
+    val bridge = io.github.amruthwo.slackr.core.party.PartyClient(bridgePlatform,
+        Profile(NodeKeys.generate().nodeId, "Mint Okapi", "🦦", ProfileColor.BLUE), "127.0.0.1",
+        myPorts = NodePorts(47651, 47652), meshId = mesh.meshId, meshKey = mesh.meshKey, bridge = true)
+    bridge.start()
+    println("BRIDGE http://127.0.0.1:47652/#m=${java.net.URLEncoder.encode(mesh.meshId, "UTF-8")}&k=${java.net.URLEncoder.encode(mesh.meshKey, "UTF-8").replace("+", "%20")}")
     println("names: ${Names.random().name}")
     // For tests: moderation requests as the host, one JSON ModCmd per line appended to build/demo-cmds.txt.
     val cmds = java.io.File("build/demo-cmds.txt").apply { parentFile.mkdirs(); writeText("") }

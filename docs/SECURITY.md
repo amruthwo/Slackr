@@ -76,6 +76,19 @@ for up to a day for someone who's away) but can't read them.
   both screens show the same code, it didn't.
 - DMs are kept in memory on the two devices only, and end with the party. Pictures can't be sent privately yet.
 
+## Signed rules
+
+The party's rules (mode, moderators, mutes, bans and the rest) go out signed by the host with its node key
+(Ed25519). A node id is the hash of that key, so a phone checks the signature against the host it joined, and
+ignores rules signed by anyone else or changed on the way. Bridges check them too, and refuse banned people at
+their own door.
+
+Phones also sign their moderation requests (with the time, so an old one can't be replayed after a minute). The
+host only accepts a request from someone behind a bridge if it carries a valid signature from that person: a bridge
+can't make up a moderator's mute or ban. Browsers have no node key, so their requests are trusted as their link is.
+
+When another phone takes over hosting, it signs from then on, and phones learn its key when it welcomes them.
+
 ## What isn't done yet
 
 - Chat goes through the host, which stamps each message with who sent it, so members can't pretend to be each
@@ -85,8 +98,15 @@ for up to a day for someone who's away) but can't read them.
   right key) but means a member could, for now, rejoin under someone else's id.
 - Moderation is enforced by the host: it drops what a muted person sends, turns a member's playlist change
   into a suggestion in moderated mode and refuses banned node ids. A ban follows the identity, and identities are
-  free to make, so "Approve new joiners" is the stronger door. Moderator lists aren't signed yet (that comes with
-  the mesh, where more than one phone relays).
+  free to make, so "Approve new joiners" is the stronger door.
+- A bridge passes up what the people behind it send, saying who each message is from. The host believes it,
+  as it believes a direct joiner's node id; a bridge has the party key anyway, and private messages stay sealed
+  end to end through it. A bridge also passes on the host's welcome, so a phone joining through a bridge learns
+  the host's key from it.
+- Phones that pass videos on keep a copy (up to 2 GB, in the app's cache), checked against the video's hash. Like
+  the videos themselves, they never leave the party's devices.
+- If the host's phone drops off and another takes over, but some phones can't reach the new host (on a hotspot
+  that went with the old one, say), those carry on as a separate party until they rejoin.
 - The nearby list shows a party's name, its host's name and how many people are there to anyone on the network.
 - No analytics or crash reports are sent anywhere, ever.
 

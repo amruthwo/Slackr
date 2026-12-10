@@ -96,3 +96,44 @@ class ModerationTest {
         assertTrue(again.state.mutes.isEmpty()) // mutes don't outlast the party
     }
 }
+
+class ModSigTest {
+    @Test fun rulesAreSignedByTheHost() {
+        val host = NodeKeys.generate(); val other = NodeKeys.generate()
+        val s = ModSig.sign(ModState(version = 3, owner = host.nodeId, moderators = listOf("x")), host)
+        assertTrue(ModSig.verify(s, host.nodeId))
+        assertFalse(ModSig.verify(s, other.nodeId), "someone else's id")
+        assertFalse(ModSig.verify(s.copy(moderators = listOf("x", "me")), host.nodeId), "changed after signing")
+        assertFalse(ModSig.verify(ModSig.sign(s, other), host.nodeId), "signed by someone else")
+        assertFalse(ModSig.verify(s.copy(sig = ""), host.nodeId), "unsigned")
+    }
+
+    @Test fun requestsAreSignedByWhoeverAsks() {
+        val mo = NodeKeys.generate()
+        val c = ModSig.sign(ModCmd(ModAction.MUTE, "ann", seconds = 60), mo, 1_000_000)
+        assertTrue(ModSig.verify(c, mo.nodeId, 1_000_500))
+        assertFalse(ModSig.verify(c, "someone-else", 1_000_500), "claims another sender")
+        assertFalse(ModSig.verify(c.copy(target = "bob"), mo.nodeId, 1_000_500), "changed after signing")
+        assertFalse(ModSig.verify(c, mo.nodeId, 1_000_000 + 61_000), "too old: replayed")
+    }
+
+    @Test fun ownershipMovesAndTheOldOwnerStaysAModerator() {
+        val m = Moderation("owner", { 0L })
+        assertEquals(null, m.apply("mod", "Mo", ModCmd(ModAction.TRANSFER_OWNER, "ann"), { it }), "only the owner")
+        assertNotNull(m.apply("owner", "Olga", ModCmd(ModAction.TRANSFER_OWNER, "ann"), { it }))
+        assertEquals("ann", m.state.owner)
+        assertTrue("owner" in m.state.moderators && "ann" !in m.state.moderators)
+    }
+
+    @Test fun takingOverKeepsTheRules() {
+        val m = Moderation("heir", { 0L })
+        val old = ModState(version = 7, mode = PartyMode.MODERATED, owner = "old", moderators = listOf("mo"),
+            mutes = listOf(Mute("ann", "mo", "Mo", untilMeshNs = 1_000)), bans = listOf("eve"))
+        m.takeOver(old, "heir", ownerHere = false, shiftNs = 500)
+        assertEquals("heir", m.state.owner)
+        assertEquals(setOf("mo", "old"), m.state.moderators.toSet())
+        assertEquals(1_500L, m.state.mutes.single().untilMeshNs)
+        assertEquals(listOf("eve"), m.state.bans)
+        assertTrue(m.state.version > 7)
+    }
+}

@@ -37,4 +37,14 @@ class AndroidPlatform(context: Context) : Platform {
     override val build: PeerBuild = Updater.thisBuild(app)
     override val fullFlavor = BuildConfig.FLAVOR == "full"
     override fun log(text: String) { Log.i("Party", text) }
+    override val relayCache get() = cache(app)
+
+    companion object {
+        @Volatile private var shared: io.github.amruthwo.slackr.core.net.RelayCache? = null
+        /** The videos this phone passes on or plays from others (SPEC §6.2): 2 GB, least recently used go first. */
+        fun cache(app: Context) = shared ?: synchronized(this) {
+            shared ?: io.github.amruthwo.slackr.core.net.RelayCache(java.io.File(app.cacheDir, "relay"),
+                io.github.amruthwo.slackr.core.net.RelayCache.DEFAULT_BYTES) { Log.i("Party", it) }.also { shared = it }
+        }
+    }
 }

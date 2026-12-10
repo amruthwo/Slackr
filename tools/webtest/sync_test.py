@@ -3,7 +3,7 @@
 Web client test against a running host (./gradlew :core:demoHost): a phone-sized and a laptop-sized headless
 Chromium join, one presses play, and we measure how far apart the two videos are, using the shared wall clock
 of this machine. Screenshots go to the output folder.
-  python3 tools/webtest/sync_test.py <join url> <output dir> [seconds]
+  python3 tools/webtest/sync_test.py <join url> <output dir> [seconds] [laptop's join url, e.g. through a bridge]
 """
 import json, os, statistics, sys, time
 sys.path.insert(0, os.path.dirname(__file__))
@@ -16,8 +16,8 @@ os.makedirs(out, exist_ok=True)
 phone = Browser(9301, 390, 844, mobile=True, scale=2)
 laptop = Browser(9302, 1280, 800)
 try:
-    for b in (phone, laptop):
-        b.goto(url)
+    phone.goto(url)
+    laptop.goto(sys.argv[4] if len(sys.argv) > 4 else url)
     time.sleep(1.5)
     phone.screenshot(f"{out}/1-phone-join.png")
     # Accept the suggested name: the "Let's go" button.

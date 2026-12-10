@@ -81,6 +81,11 @@ object Prefs {
         _showBursts.value = on
     }
 
+    /** The party this phone was in when the app last closed or lost it (not left on purpose): rejoined when heard nearby. */
+    var lastParty: String?
+        get() = sp.getString("lastParty", null)
+        set(v) = sp.edit { putString("lastParty", v) }
+
     /** The parties this phone made, as JSON (each keeps its hotspot name and passphrase). */
     var meshesJson: String?
         get() = sp.getString("meshes", null)

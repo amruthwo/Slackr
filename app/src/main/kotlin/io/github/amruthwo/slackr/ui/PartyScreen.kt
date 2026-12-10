@@ -199,11 +199,13 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 } else Column {
                     FitText(mesh?.name ?: "Watch party", textAlign = TextAlign.Start, style = MaterialTheme.typography.titleLarge)
                     val who = "${roster.size} ${if (roster.size == 1) "person" else "people"}"
+                    val lostHost by ((party as? io.github.amruthwo.slackr.core.party.PartyClient)?.lostHost
+                        ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
                     Text(
                         when (status) {
                             LinkStatus.CONNECTED -> "Live · $who" + if (perms.mode == io.github.amruthwo.slackr.core.PartyMode.MODERATED) " · moderated" else ""
                             LinkStatus.CONNECTING -> "Joining…"
-                            LinkStatus.RECONNECTING -> "Lost the host. Trying again…"
+                            LinkStatus.RECONNECTING -> if (lostHost) "The host left. Finding who takes over…" else "Lost the host. Trying again…"
                             LinkStatus.REFUSED -> "Couldn't join"
                             LinkStatus.STOPPED -> "Ended"
                             LinkStatus.WAITING -> "Waiting for the host to let you in…"
@@ -292,13 +294,35 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
         ModalBottomSheet(onDismissRequest = { inviting = false }, sheetState = sheet) { InviteSheet() }
     }
     if (confirmLeave) {
+        // Someone else can host from here (SPEC §5.1): offer that rather than ending it for everyone.
+        val heir = remember { Parties.heirName() }
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("End the party?") },
-            text = { Text("This phone is the host: the party stops for everyone.") },
-            confirmButton = { TextButton(onClick = { confirmLeave = false; leave() }) { Text("End it") } },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep going") } },
+            title = { Text(if (heir != null) "Leave the party?" else "End the party?") },
+            text = {
+                Text(if (heir != null) "This phone is the host. $heir can take over so the party carries on, or you can end it for everyone."
+                    else "This phone is the host: the party stops for everyone.")
+            },
+            confirmButton = {
+                if (heir != null) TextButton(onClick = {
+                    confirmLeave = false
+                    if (Parties.handOverAndLeave(context)) onLeft() else leave()
+                }) { Text("Let $heir host") }
+                else TextButton(onClick = { confirmLeave = false; leave() }) { Text("End it") }
+            },
+            dismissButton = {
+                Row {
+                    if (heir != null) TextButton(onClick = { confirmLeave = false; leave() }) { Text("End it", color = LocalSemantic.current.mod) }
+                    TextButton(onClick = { confirmLeave = false }) { Text("Keep going") }
+                }
+            },
         )
+    }
+    // Took over from a host that went quiet: say so once.
+    LaunchedEffect(Unit) {
+        Parties.tookOver.collect {
+            android.widget.Toast.makeText(context, "The host left, so this phone is hosting now.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -484,6 +508,7 @@ internal fun StatsOverlay(party: Party, st: SyncedPlayer.Stats, modifier: Modifi
     val state by party.state.collectAsState()
     val playlist by party.playlist.collectAsState()
     val roster by party.roster.collectAsState()
+    val me by party.me.collectAsState()
     val clock = remember(st) { party.clockInfo() }
     val item = playlist.items.firstOrNull { it.itemId == state.itemId }
     val good = LocalSemantic.current.live
@@ -495,8 +520,12 @@ internal fun StatsOverlay(party: Party, st: SyncedPlayer.Stats, modifier: Modifi
     val route = when {
         party.isHost && source != null && source != host -> "you → $source (source)"
         party.isHost -> "you (source)"
-        source != null && source != host -> "you → $host → $source (source)"
-        else -> "you → ${host ?: "host"} (source)"
+        else -> {
+            val myself = roster.firstOrNull { it.profile.nodeId == me.nodeId }
+            val bridge = myself?.via?.let { v -> roster.firstOrNull { it.profile.nodeId == v }?.profile?.name }
+            val path = listOfNotNull("you", bridge, host ?: "host").joinToString(" → ")
+            if (source != null && source != host) "$path → $source (source)" else "$path (source)"
+        }
     }
     // Compact, so it fits over a phone's 16:9 video: four short lines and a sparkline.
     Column(
@@ -508,7 +537,8 @@ internal fun StatsOverlay(party: Party, st: SyncedPlayer.Stats, modifier: Modifi
         val offset = clock.offsetNs / 1e6
         val clockText = if (party.isHost) "clock: this phone keeps time" else
             "clock ${if (abs(offset) > 10_000) "%+.3f s".format(offset / 1000) else "%+.1f ms".format(offset)} · rtt ${if (clock.ready) "%.1f".format(clock.bestRttNs / 1e6) else "—"} ms"
-        Text("$clockText · hops ${if (party.isHost) 0 else 1} · epoch ${state.epoch}", style = mono, maxLines = 1)
+        val mine = roster.firstOrNull { it.profile.nodeId == me.nodeId }
+        Text("$clockText · hops ${mine?.hops ?: if (party.isHost) 0 else 1} · term ${state.term} · epoch ${state.epoch}", style = mono, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("sync ", style = mono)
             Text("%+.0f ms".format(st.syncErrorMs), style = mono.copy(color = color(st.syncErrorMs), fontWeight = FontWeight.Bold))
@@ -530,7 +560,27 @@ internal fun StatsOverlay(party: Party, st: SyncedPlayer.Stats, modifier: Modifi
         Text("${if (st.width > 0) "${st.width}×${st.height}" else "—"} ${item?.videoCodec?.removePrefix("video/") ?: ""} $bitrate · drop ${st.droppedFrames} · " +
             "lat ${"%.0f".format(st.seekLatencyMs)}/${"%.0f".format(st.startLatencyMs)} ms", style = mono, maxLines = 1)
         Text("route $route", style = mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The mesh at a glance: how big, how deep, and the worst sync anywhere.
+        val bridges = roster.mapNotNull { it.via }.toSet().size
+        val worst = roster.mapNotNull { it.stats?.takeIf { s -> s.watching && !s.buffering }?.syncErrorMs }.maxByOrNull { abs(it) }
+        Text("mesh ${roster.size} here · $bridges bridge${if (bridges == 1) "" else "s"} · deepest ${roster.maxOfOrNull { it.hops } ?: 0} hops" +
+            (worst?.let { " · worst %+.0f ms".format(it) } ?: ""), style = mono, maxLines = 1)
     }
+}
+
+/** The roster as a tree for People: the host, then each person followed by whoever joined through them, with depth. */
+internal fun meshOrder(roster: List<io.github.amruthwo.slackr.core.Member>): List<Pair<io.github.amruthwo.slackr.core.Member, Int>> {
+    val ids = roster.map { it.profile.nodeId }.toSet()
+    val under = roster.groupBy { m -> m.via?.takeIf { it in ids } }
+    val out = mutableListOf<Pair<io.github.amruthwo.slackr.core.Member, Int>>()
+    fun add(m: io.github.amruthwo.slackr.core.Member, depth: Int) {
+        if (out.any { it.first.profile.nodeId == m.profile.nodeId }) return
+        out += m to depth
+        under[m.profile.nodeId].orEmpty().forEach { add(it, depth + 1) }
+    }
+    under[null].orEmpty().forEach { add(it, 0) }
+    roster.forEach { add(it, 0) } // anyone left over (shouldn't happen)
+    return out
 }
 
 // ------------------------------------------------------------------ Up next and People
@@ -919,16 +969,21 @@ private fun People(party: Party, onMessage: (String) -> Unit) {
     val dms by party.dms.collectAsState()
     val perms = rememberPerms(party)
     val dark = LocalSemantic.current.dark
+    // The mesh as a tree: everyone under the bridge they joined through.
+    val tree = remember(roster) { meshOrder(roster) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        items(roster, key = { it.profile.nodeId }) { m ->
+        items(tree, key = { it.first.profile.nodeId }) { (m, depth) ->
             val p = m.profile
             val photo = if (p.nodeId == me.nodeId) rememberMyPhoto(p.photoHash) else null
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val behind = remember(tree) { tree.count { (o, _) -> o.via == p.nodeId } }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).padding(start = (depth * 20).dp), verticalAlignment = Alignment.CenterVertically) {
+                if (depth > 0) Text("└", color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(end = 6.dp))
                 Avatar(p.emoji, p.color, photo, 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val tags = listOfNotNull("host".takeIf { m.isHost }, "moderator".takeIf { p.role == io.github.amruthwo.slackr.core.Role.MODERATOR },
-                        "you".takeIf { p.nodeId == me.nodeId }, "browser".takeIf { p.isWeb },
+                        "you".takeIf { p.nodeId == me.nodeId }, "browser".takeIf { p.isWeb }, "${m.hops} hops away".takeIf { m.hops > 1 },
+                        "extending the party · $behind joined through".takeIf { behind > 0 },
                         perms.state.muteOf(p.nodeId, perms.meshNs)?.let { "muted" })
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

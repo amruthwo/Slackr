@@ -161,6 +161,9 @@ internal fun PersonMenu(party: Party, perms: Perms, p: Profile, open: Boolean, o
                 DropdownMenuItem(text = { Text("Mute until I lift it") }, onClick = { go(ModCmd(ModAction.MUTE, p.nodeId)) })
             }
         }
+        if (perms.isOwner && !p.isWeb) {
+            DropdownMenuItem(text = { Text("Make them the owner") }, onClick = { go(ModCmd(ModAction.TRANSFER_OWNER, p.nodeId)) })
+        }
         if (perms.isOwner) {
             if (theyMod) DropdownMenuItem(text = { Text("Remove as moderator") }, onClick = { go(ModCmd(ModAction.REMOVE_MOD, p.nodeId)) })
             else DropdownMenuItem(text = { Text("Make a moderator") }, onClick = { go(ModCmd(ModAction.ADD_MOD, p.nodeId)) })

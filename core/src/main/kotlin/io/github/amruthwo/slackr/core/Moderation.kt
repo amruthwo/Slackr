@@ -36,6 +36,9 @@ data class ModState(
     /** Seconds between messages for people who aren't moderators; 0 = off. */
     val slowModeSec: Int = 0,
     val pinned: String? = null,
+    /** Signed by the host (SPEC §7): its Ed25519 public key and the signature, both base64. See [ModSig]. */
+    val signer: String = "",
+    val sig: String = "",
 ) : Msg {
     fun isMod(nodeId: String) = nodeId == owner || nodeId in moderators
     fun muteOf(nodeId: String, meshNs: Long): Mute? =
@@ -46,6 +49,8 @@ data class ModState(
 enum class ModAction {
     SET_MODE, ADD_MOD, REMOVE_MOD, MUTE, UNMUTE, KICK, BAN, UNBAN, APPROVE, REJECT,
     SET_AUTO_APPROVE, SET_APPROVE_JOINERS, SET_SLOW_MODE, PIN, UNPIN, DELETE_MSG,
+    /** The owner hands ownership to [ModCmd.target] (and stays a moderator). */
+    TRANSFER_OWNER,
 }
 
 /** A moderation request, node → host. */
@@ -61,6 +66,11 @@ data class ModCmd(
     val itemId: String? = null,
     /** PIN / DELETE_MSG. */
     val msgId: String? = null,
+    /** Signed by whoever asks (phones), so a bridge in between can't make one up: see [ModSig]. */
+    val by: String = "",
+    val atMs: Long = 0,
+    val key: String = "",
+    val sig: String = "",
 ) : Msg
 
 /** Host → a joiner it's holding in the lobby (approve-joiners mode). */
@@ -144,6 +154,11 @@ class Moderation(owner: String, private val nowNs: () -> Long, private val wallM
         val target = cmd.target
         fun protectedTarget() = target == null || target == s.owner || (target in s.moderators && !owner)
         return when (cmd.action) {
+            ModAction.TRANSFER_OWNER -> {
+                if (!owner || target == null || target == s.owner) return null
+                set(s.copy(owner = target, moderators = (s.moderators - target) + s.owner))
+                Outcome.Announce("$byName made ${nameOf(target)} the owner.")
+            }
             ModAction.SET_MODE -> {
                 val m = cmd.mode ?: return null
                 if (!owner || m == s.mode) return null
@@ -238,6 +253,19 @@ class Moderation(owner: String, private val nowNs: () -> Long, private val wallM
     }
 
     /** A reopened room keeps its rules (but not who's muted). */
+    /**
+     * Another phone took over hosting (failover): the rules carry on. If the owner isn't [ownerHere], the new host owns
+     * the party and the old owner stays a moderator. Mute ends move to the new host's clock ([shiftNs] later).
+     */
+    @Synchronized fun takeOver(saved: ModState, newHost: String, ownerHere: Boolean, shiftNs: Long) {
+        val owner = if (ownerHere || saved.owner.isEmpty()) saved.owner.ifEmpty { newHost } else newHost
+        val mods = if (owner != saved.owner && saved.owner.isNotEmpty()) (saved.moderators + saved.owner).distinct() else saved.moderators
+        state = saved.copy(
+            owner = owner, moderators = mods - owner, version = saved.version + 1, signer = "", sig = "",
+            mutes = saved.mutes.map { m -> m.copy(untilMeshNs = m.untilMeshNs?.let { it + shiftNs }) },
+        )
+    }
+
     @Synchronized fun restore(saved: ModState) {
         state = saved.copy(owner = state.owner, mutes = emptyList(), version = saved.version + 1)
     }
@@ -253,4 +281,38 @@ class Moderation(owner: String, private val nowNs: () -> Long, private val wallM
             else -> "for ${secs / 3600} hours"
         }
     }
+}
+
+/**
+ * Signatures on the party's rules (SPEC §7). The host signs every [ModState] it sends with its node key, and phones
+ * ignore rules not signed by the host they joined (whose node id is the hash of that key). Phones sign their
+ * [ModCmd]s too, so a bridge passing them on can't make one up or replay an old one.
+ */
+object ModSig {
+    private val b64 = java.util.Base64.getEncoder()
+    private val unb64 = java.util.Base64.getDecoder()
+    private fun bytes(m: Msg) = Wire.encode(m).toByteArray()
+
+    fun sign(s: ModState, keys: NodeKeys): ModState {
+        val u = s.copy(signer = b64.encodeToString(keys.publicKey), sig = "")
+        return u.copy(sig = b64.encodeToString(keys.sign(bytes(u))))
+    }
+
+    /** True if [s] was signed by the node [hostId]. */
+    fun verify(s: ModState, hostId: String): Boolean = runCatching {
+        val key = unb64.decode(s.signer)
+        NodeId.of(key) == hostId && NodeKeys.verify(key, bytes(s.copy(sig = "")), unb64.decode(s.sig))
+    }.getOrDefault(false)
+
+    fun sign(c: ModCmd, keys: NodeKeys, nowWallMs: Long): ModCmd {
+        val u = c.copy(by = keys.nodeId, atMs = nowWallMs, key = b64.encodeToString(keys.publicKey), sig = "")
+        return u.copy(sig = b64.encodeToString(keys.sign(bytes(u))))
+    }
+
+    /** True if [c] was signed by [nodeId] within the last minute. */
+    fun verify(c: ModCmd, nodeId: String, nowWallMs: Long): Boolean = runCatching {
+        val key = unb64.decode(c.key)
+        c.by == nodeId && NodeId.of(key) == nodeId && kotlin.math.abs(nowWallMs - c.atMs) < 60_000 &&
+            NodeKeys.verify(key, bytes(c.copy(sig = "")), unb64.decode(c.sig))
+    }.getOrDefault(false)
 }

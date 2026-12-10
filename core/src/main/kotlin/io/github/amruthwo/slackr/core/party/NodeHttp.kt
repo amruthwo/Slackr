@@ -23,6 +23,8 @@ internal class NodeHttp(
     private val mediaToken: String,
     /** The host's chat pictures: accepts uploads at `/upload` and serves `/img/<hash>`. Null on other nodes. */
     private val images: ImageStore? = null,
+    /** On a bridge: its parent (`http://addr:port`), which chat pictures are fetched from and uploaded to. */
+    private val parent: (() -> String?)? = null,
 ) {
     @Serializable
     private data class NameSuggestion(val name: String, val emoji: String, val emojiChoices: List<String>, val colors: List<String>)
@@ -35,11 +37,31 @@ internal class NodeHttp(
 
     private fun withToken(url: String) = "$url?a=$mediaToken"
 
+    /** A picture sent from behind a bridge: passed up, and the host's answer passed back. */
+    private fun relayUpload(base: String, body: ByteArray): HttpResponse = runCatching {
+        val c = java.net.URL(withToken("$base/upload")).openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true
+        c.connectTimeout = 5_000; c.readTimeout = 30_000
+        c.setFixedLengthStreamingMode(body.size)
+        c.setRequestProperty("Content-Type", "application/octet-stream")
+        c.outputStream.use { it.write(body) }
+        if (c.responseCode != 200) HttpResponse.Status(c.responseCode, "Upstream refused")
+        else HttpResponse.Body(Source.bytes(c.inputStream.use { it.readBytes() }, "application/json"))
+    }.getOrElse { HttpResponse.Status(502, "Bad Gateway") }
+
     fun resolve(req: HttpRequest): HttpResponse {
         val path = req.path
         val notFound = HttpResponse.Status(404, "Not Found")
         val needsToken = path.startsWith("/media/") || path.startsWith("/thumb/") || path.startsWith("/img/") || path == "/upload"
         if (needsToken && req.query["a"] != mediaToken) return HttpResponse.Status(403, "Forbidden")
+        if (req.method == "POST" && path == "/upload" && images == null && parent != null) {
+            val base = parent.invoke() ?: return HttpResponse.Status(503, "Not connected")
+            return relayUpload(base, req.body ?: ByteArray(0))
+        }
+        if (path.startsWith("/img/") && images == null && parent != null) {
+            val base = parent.invoke() ?: return HttpResponse.Status(503, "Not connected")
+            return HttpResponse.Proxy(withToken("$base$path"))
+        }
         if (req.method == "POST") {
             if (path != "/upload" || images == null) return HttpResponse.Status(405, "Method Not Allowed")
             val info = images.put(req.body ?: ByteArray(0)) ?: return HttpResponse.Status(415, "Not a picture")
@@ -53,7 +75,12 @@ internal class NodeHttp(
             path.startsWith("/media/") -> {
                 val hash = path.removePrefix("/media/")
                 platform.localMedia(hash)?.let { return HttpResponse.Body(it) }
-                return upstream(hash)?.let { HttpResponse.Proxy(withToken(it)) } ?: notFound
+                val cache = platform.relayCache
+                // Passed on through here: from the cache, which fills from upstream the first time.
+                if (cache != null && cache.has(hash)) return HttpResponse.Body(cache.source(hash, "") ?: return notFound)
+                val up = upstream(hash) ?: return notFound
+                cache?.source(hash, withToken(up))?.let { return HttpResponse.Body(it) }
+                return HttpResponse.Proxy(withToken(up))
             }
             path.startsWith("/thumb/") -> {
                 val hash = path.removePrefix("/thumb/")

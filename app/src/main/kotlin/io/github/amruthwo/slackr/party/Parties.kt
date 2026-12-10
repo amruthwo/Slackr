@@ -74,7 +74,7 @@ object Parties {
         if (wifi != null) Hotspot.start(context, wifi)
         val saved = reopen?.let { Rooms.load(context, it.meshId) }?.copy(mesh = mesh)
         val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() }, restore = saved,
-            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys)
+            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys, keys = io.github.amruthwo.slackr.identity.Identity.keys)
         host.start()
         hostSaver = scope.launch(Dispatchers.IO) {
             // Keep the room saved as it goes, so it can be reopened even if the phone dies.
@@ -120,11 +120,157 @@ object Parties {
             saveMesh(Mesh(invite.meshId, invite.name ?: old?.name ?: "", invite.meshKey, old?.created ?: System.currentTimeMillis(),
                 old?.ownerNodeId ?: "", wifi, host = invite.host ?: old?.host, lastUsed = System.currentTimeMillis()))
         }
+        val app = context.applicationContext
         val client = PartyClient(AndroidPlatform(context), Me.profile.value, host, meshId = invite.meshId.ifBlank { null }, meshKey = invite.meshKey,
             onWifi = { /* Phase 2: the invite already carried it, and Android remembers the suggestion. */ },
-            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys)
+            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys, bridge = true,
+            keys = io.github.amruthwo.slackr.identity.Identity.keys,
+            onTakeOver = { t -> main.post { takeOver(app, t) } },
+            reachWifi = { _bridgeInvite.value?.let { i -> if (i.ssid != null && i.passphrase != null) WifiCredentials(i.ssid!!, i.passphrase!!) to i.hostAddress else null } })
         client.start()
+        if (invite.meshId.isNotBlank()) io.github.amruthwo.slackr.Prefs.lastParty = invite.meshId
         begin(context, client)
+    }
+
+    // ------------------------------------------------------------------ taking over (SPEC §5.1)
+
+    /**
+     * The host went quiet (or handed over) and this phone is next in line: it hosts from here, with the party as it
+     * last saw it. Its own hotspot (if it was extending the party) stays up, so the people behind it carry on.
+     */
+    private fun takeOver(app: Context, t: io.github.amruthwo.slackr.core.party.Takeover) {
+        if (_party.value !is PartyClient) return
+        jobs.forEach { it.cancel() }
+        jobs = emptyList()
+        player?.release()
+        player = null
+        val me = Me.profile.value
+        val wifi = if (_bridging.value) Hotspot.active() else null
+        val mesh = t.mesh.copy(name = t.mesh.name.ifBlank { _invite.value?.name ?: "Party" }, ownerNodeId = me.nodeId, wifi = wifi,
+            lastUsed = System.currentTimeMillis())
+        saveMesh(mesh)
+        val host = PartyHost(AndroidPlatform(app), me, mesh, wifi = { Hotspot.active() },
+            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys, keys = io.github.amruthwo.slackr.identity.Identity.keys, takeover = t)
+        try {
+            host.start()
+        } catch (e: Exception) {
+            android.util.Log.w("Party", "couldn't take over: $e")
+            leave(app); return
+        }
+        io.github.amruthwo.slackr.Prefs.lastParty = null
+        hostSaver = scope.launch(Dispatchers.IO) {
+            while (true) { kotlinx.coroutines.delay(30_000); Rooms.save(app, host.snapshot()) }
+        }
+        _mesh.value = mesh
+        _invite.value = _bridgeInvite.value ?: Invite(mesh.meshId, mesh.meshKey, mesh.name, host = lanAddress())
+        _tookOver.tryEmit(Unit)
+        begin(app, host)
+    }
+
+    private val _tookOver = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** This phone just took over hosting (the screen says so). */
+    val tookOver: kotlinx.coroutines.flow.SharedFlow<Unit> = _tookOver
+
+    /**
+     * Joined through the host's hotspot and the host has gone: that Wi-Fi went with it. Join the hotspot of whoever
+     * takes over (if they run one), so this phone can find them. Android asks first.
+     */
+    private suspend fun followHeir(app: Context, c: PartyClient) {
+        kotlinx.coroutines.delay(3_000)
+        val tried = mutableSetOf<String>()
+        while (c.lostHost.value && _party.value === c) {
+            val onHotspot = _invite.value?.ssid != null && WifiJoin.state.value !is WifiJoin.State.Idle
+            val lost = WifiJoin.state.value is WifiJoin.State.Connecting || WifiJoin.state.value is WifiJoin.State.Failed
+            val next = c.heirs.value.firstOrNull { it.nodeId != Me.profile.value.nodeId && it.wifi != null && it.nodeId !in tried }
+            if (!onHotspot || !lost || next == null) { kotlinx.coroutines.delay(1_000); continue }
+            tried += next.nodeId
+            WifiJoin.connect(app, next.wifi!!) {}
+            kotlinx.coroutines.delay(20_000)
+        }
+    }
+
+    /** Leaves, letting the phone next in line host from here (instead of ending the party). False if nobody can. */
+    fun handOverAndLeave(context: Context): Boolean {
+        val h = _party.value as? PartyHost ?: return false
+        if (!h.handOver()) return false
+        main.postDelayed({ if (_party.value === h) leave(context) }, 400)
+        return true
+    }
+
+    /** Who'd host if this phone handed over now. */
+    fun heirName(): String? = (_party.value as? PartyHost)?.heir?.name
+
+    // ------------------------------------------------------------------ rejoining by itself (SPEC §3.3)
+
+    /**
+     * While on Home: if the party this phone was in (and didn't leave on purpose) is heard nearby, rejoin it.
+     * Returns a function that stops looking.
+     */
+    fun rejoinWhenNearby(context: Context): () -> Unit {
+        val id = io.github.amruthwo.slackr.Prefs.lastParty ?: return {}
+        val key = knownKey(id) ?: return {}
+        val app = context.applicationContext
+        startLooking()
+        val job = scope.launch {
+            _nearby.collect { list ->
+                val f = list.firstOrNull { it.beacon.meshId == id } ?: return@collect
+                if (_party.value != null) return@collect
+                join(app, Invite(id, meshKey = key, name = f.beacon.name, host = "${f.address}:${f.beacon.peerPort}"))
+            }
+        }
+        return { job.cancel(); stopLooking() }
+    }
+
+    /** The party Home is waiting to rejoin, by name, if any. */
+    fun waitingToRejoin(): String? = io.github.amruthwo.slackr.Prefs.lastParty?.let { id -> savedMeshes().firstOrNull { it.meshId == id }?.name?.ifBlank { "your party" } }
+
+    fun forgetRejoin() { io.github.amruthwo.slackr.Prefs.lastParty = null }
+
+    // ------------------------------------------------------------------ bridging (SPEC §3.1)
+
+    private val _bridging = MutableStateFlow(false)
+    /** This joined phone runs its own hotspot too, so people out of the host's range can join through it. */
+    val bridging: StateFlow<Boolean> = _bridging
+    private val _bridgeInvite = MutableStateFlow<Invite?>(null)
+    /** How others join through this phone, once its hotspot is up. */
+    val bridgeInvite: StateFlow<Invite?> = _bridgeInvite
+    private var bridgeJob: Job? = null
+
+    /**
+     * Extends the party: this phone (a joiner) starts its own hotspot, and others join the party through it. On a
+     * Wi-Fi Direct uplink it has to be a LocalOnlyHotspot (see [Hotspot.startLocal]); otherwise a Wi-Fi Direct group
+     * on the uplink's channel, with a name that stays the same for this party.
+     */
+    @Suppress("DEPRECATION")
+    fun extend(context: Context) {
+        val c = _party.value as? PartyClient ?: return
+        val app = context.applicationContext
+        val joined = _invite.value ?: return
+        _bridging.value = true
+        if (c.hostAddress.startsWith("192.168.49.")) Hotspot.startLocal(app)
+        else {
+            val wm = app.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+            Hotspot.start(app, Hotspot.credentialsFor(joined.meshKey, Me.profile.value.nodeId), wm.connectionInfo?.frequency ?: 0)
+        }
+        c.announce(true)
+        bridgeJob?.cancel()
+        bridgeJob = scope.launch {
+            Hotspot.state.collect { st ->
+                _bridgeInvite.value = (st as? Hotspot.State.On)?.let { on ->
+                    Invite(joined.meshId, joined.meshKey, c.mesh.value?.name ?: joined.name, on.credentials.ssid, on.credentials.passphrase,
+                        host = if (on.local) on.address else HOTSPOT_HOST)
+                }
+            }
+        }
+    }
+
+    /** Stops extending the party (people who joined through this phone drop off). */
+    fun stopExtending() {
+        (_party.value as? PartyClient)?.announce(false)
+        bridgeJob?.cancel(); bridgeJob = null
+        if (_bridging.value) Hotspot.stop()
+        _bridging.value = false
+        _bridgeInvite.value = null
     }
 
     // ------------------------------------------------------------------ either
@@ -139,6 +285,7 @@ object Parties {
             scope.launch { Me.profile.drop(1).collect { p.updateProfile(it) } },
             scope.launch { p.chat.collect { ChatNotifier.onChat(app, p, it) } },
             scope.launch { p.dms.collect { ChatNotifier.onDms(app, p, it) } },
+            scope.launch { if (p is PartyClient) p.lostHost.collect { lost -> if (lost) followHeir(app, p) } },
             scope.launch {
                 p.mesh.collect { info ->
                     val m = info?.let { i -> savedMeshes().firstOrNull { it.meshId == i.meshId } } ?: return@collect
@@ -151,7 +298,9 @@ object Parties {
 
     /** Leaves (or ends, when hosting) the party. A hosted room is saved, to reopen later. */
     fun leave(context: Context) {
+        io.github.amruthwo.slackr.Prefs.lastParty = null // left on purpose: don't rejoin by itself
         hostSaver?.cancel(); hostSaver = null
+        stopExtending()
         (_party.value as? PartyHost)?.let { h -> runCatching { Rooms.save(context, h.snapshot()) } }
         jobs.forEach { it.cancel() }
         jobs = emptyList()

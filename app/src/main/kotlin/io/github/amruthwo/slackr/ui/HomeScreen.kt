@@ -26,6 +26,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -78,7 +80,25 @@ fun HomeScreen(profile: Profile, onProfile: () -> Unit, onSettings: () -> Unit, 
                     FitText("Join one")
                 }
             }
+            RejoinWatch(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 16.dp))
             YourRooms(profile, Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(top = 24.dp))
         }
+    }
+}
+
+/** The party this phone was in until the app closed or lost it: rejoined by itself when it's heard nearby (SPEC §3.3). */
+@Composable
+private fun RejoinWatch(modifier: Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var name by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(io.github.amruthwo.slackr.party.Parties.waitingToRejoin()) }
+    if (name == null) return
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val stop = io.github.amruthwo.slackr.party.Parties.rejoinWhenNearby(context)
+        onDispose { stop() }
+    }
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text("Rejoins $name when it's nearby.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = { io.github.amruthwo.slackr.party.Parties.forgetRejoin(); name = null }) { Text("Don't") }
     }
 }

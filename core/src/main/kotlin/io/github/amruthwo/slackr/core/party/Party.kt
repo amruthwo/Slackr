@@ -35,6 +35,13 @@ interface Platform {
     val build: PeerBuild
     val fullFlavor: Boolean get() = false
     fun log(text: String) {}
+    /** The cache of videos this device passes on (SPEC §6.2), or null for none. */
+    val relayCache: io.github.amruthwo.slackr.core.net.RelayCache? get() = null
+    /** This device's IPv4 addresses, for others to find it if it takes over hosting. */
+    fun addresses(): List<String> = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().map { it.hostAddress!! }
+    }.getOrDefault(emptyList())
 }
 
 /** Ports a node listens on. Tests run several nodes on one machine, so they can differ from the defaults. */

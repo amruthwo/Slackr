@@ -97,14 +97,16 @@ internal fun FullScreenOverlays(party: Party, chatAway: Boolean, onChatAway: () 
             AnimatedVisibility(open, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.CenterEnd)) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), tonalElevation = 3.dp,
+                    // A see-through surface isn't one Compose knows the text colour for: say it, or icons go dark on dark.
+                    shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface, tonalElevation = 3.dp,
                     modifier = Modifier.padding(8.dp).width(360.dp).fillMaxHeight().imePadding(),
                 ) {
                     Column {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Glyphs.Chat, null, tint = BrandColors.Blue, modifier = Modifier.size(22.dp))
                             Text("Chat", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                            IconButton(onClick = { open = false }) { Icon(Icons.Rounded.Close, "Close the chat") }
+                            IconButton(onClick = { open = false }) { Icon(Icons.Rounded.Close, "Close the chat", tint = MaterialTheme.colorScheme.onSurface) }
                         }
                         ChatTab(party, Modifier.weight(1f))
                     }

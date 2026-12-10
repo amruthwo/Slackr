@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,13 +55,62 @@ fun InviteSheet() {
     val invite by Parties.invite.collectAsState()
     val mesh by Parties.mesh.collectAsState()
     val hotspot by Hotspot.state.collectAsState()
+    val party by Parties.party.collectAsState()
+    val bridging by Parties.bridging.collectAsState()
+    val bridgeInvite by Parties.bridgeInvite.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var through by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        while (true) { Hotspot.refresh(); Parties.refreshInvite(); delay(3_000) }
+        while (true) {
+            Hotspot.refresh(); Parties.refreshInvite()
+            through = (party as? io.github.amruthwo.slackr.core.party.PartyClient)?.bridged ?: 0
+            delay(3_000)
+        }
     }
-    val inv = invite ?: return
-    val wifi: WifiCredentials? = mesh?.wifi ?: inv.ssid?.let { s -> inv.passphrase?.let { WifiCredentials(s, it) } }
-    InviteContent(inv, wifi, hotspot.takeIf { mesh?.wifi != null }, tab, { tab = it })
+    val joiner = party != null && party?.isHost == false
+    // Extending the party: this phone's own hotspot and codes.
+    val inv = (if (bridging) bridgeInvite else null) ?: invite ?: return
+    val wifi: WifiCredentials? = (if (joiner) null else mesh?.wifi) ?: inv.ssid?.let { s -> inv.passphrase?.let { WifiCredentials(s, it) } }
+    Column {
+        if (joiner) Extend(bridging, hotspot, through)
+        if (!bridging || bridgeInvite != null) {
+            InviteContent(inv, wifi, hotspot.takeIf { (!joiner && mesh?.wifi != null) || bridging }, tab, { tab = it })
+        }
+    }
+}
+
+/** For joiners: make this phone a bridge, so people out of the host's range can join through it. */
+@Composable
+private fun Extend(on: Boolean, hotspot: Hotspot.State, through: Int) {
+    val context = LocalContext.current
+    // Making a hotspot needs "Nearby devices", which joining didn't.
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        Parties.extend(context) // if it was refused, the hotspot says what to allow
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(20.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(if (on) "This phone is extending the party" else "Out of the host's range?", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (on) when {
+                hotspot is Hotspot.State.Error -> hotspot.message
+                hotspot !is Hotspot.State.On -> "Starting this phone's hotspot…"
+                through == 1 -> "1 person joined through this phone. The codes below join through it."
+                else -> "$through people joined through this phone. The codes below join through it."
+            } else "This phone can make its own Wi-Fi, and others join the party through it. Keep it between them and the host.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (on && hotspot is Hotspot.State.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        if (on) OutlinedButton(onClick = { Parties.stopExtending() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            FitText("Stop extending")
+        } else androidx.compose.material3.Button(onClick = {
+            if (Hotspot.hasPermission(context)) Parties.extend(context) else ask.launch(Hotspot.permission())
+        }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            FitText("Extend the party")
+        }
+    }
 }
 
 /** The invite sheet's content, given everything it shows (so screenshot tests can draw it). */

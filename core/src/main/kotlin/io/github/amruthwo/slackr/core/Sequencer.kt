@@ -44,6 +44,25 @@ class Sequencer(
     private val ready = mutableSetOf<String>()
     private var waitingSinceNs = 0L
     private val online = mutableSetOf<String>()
+    /** Who holds a whole copy of which videos (contributed or cached): they keep a video available. */
+    private val holders = mutableMapOf<String, Set<String>>()
+
+    /** [nodeId] holds whole copies of [hashes]. */
+    @Synchronized
+    fun holding(nodeId: String, hashes: Collection<String>) {
+        val h = hashes.toSet()
+        if (holders[nodeId] == h) return
+        holders[nodeId] = h
+        refreshAvailability()
+    }
+
+    /** Who's online with a whole copy of [contentHash]. */
+    @Synchronized
+    fun holdersOf(contentHash: String): List<String> = holders.filter { (id, h) -> id in online && contentHash in h }.keys.toList()
+
+    private fun missing(p: PlaylistState) = p.items.filter { item ->
+        item.sources.none { it in online } && holders.none { (id, h) -> id in online && item.contentHash in h }
+    }.map { it.itemId }
 
     private fun lead(): Long = leadMs(members.values.maxOrNull() ?: 1)
 
@@ -61,6 +80,7 @@ class Sequencer(
     @Synchronized
     fun leave(nodeId: String) {
         online -= nodeId
+        holders -= nodeId
         members -= nodeId
         ready -= nodeId
         refreshAvailability()
@@ -78,6 +98,17 @@ class Sequencer(
     }
 
     private fun allReady() = members.keys.all { it in ready }
+
+    /**
+     * Taking over from another host (SPEC §5.1): the playlist as it was, and the current video carrying on from
+     * [positionMs] (playing if it was), so a running video doesn't stop.
+     */
+    @Synchronized
+    fun resume(saved: PlaylistState, was: PlaybackState, positionMs: Long) {
+        setPlaylist(saved)
+        if (was.itemId == null || saved.items.none { it.itemId == was.itemId }) return
+        publish(was.copy(waiting = false, anchorMeshNs = now(), anchorPositionMs = positionMs))
+    }
 
     /** A reopened room: its playlist and bookmarks, and the current video paused where it was. */
     @Synchronized
@@ -289,12 +320,11 @@ class Sequencer(
     }
 
     private fun refreshAvailability() {
-        val missing = playlist.items.filter { item -> item.sources.none { it in online } }.map { it.itemId }
-        if (missing != playlist.unavailable) setPlaylist(playlist.copy(unavailable = missing))
+        if (missing(playlist) != playlist.unavailable) setPlaylist(playlist)
     }
 
     private fun setPlaylist(p: PlaylistState) {
-        val withMissing = p.copy(unavailable = p.items.filter { item -> item.sources.none { it in online } }.map { it.itemId })
+        val withMissing = p.copy(unavailable = missing(p))
         playlist = withMissing.copy(term = term, version = playlist.version + 1)
         onPlaylist(playlist)
     }

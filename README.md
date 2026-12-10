@@ -20,7 +20,9 @@ browser. There's no server, no cloud and no account; nothing leaves the group.
 
 **Status:** early. Watching together works: host a hotspot or use your Wi-Fi, invite by QR code, build a shared
 playlist, watch in sync, chat beside the video and message people privately (end to end), on Android and in
-the browser. Parties can be open or moderated. The mesh comes next.
+the browser. Parties can be open or moderated, and a joined phone can extend the party with its own hotspot
+for people out of the host's range. If the host leaves, another phone takes over and the video keeps playing.
+Downloads come next.
 
 ## Features
 

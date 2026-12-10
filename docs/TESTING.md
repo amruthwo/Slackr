@@ -110,3 +110,37 @@ On devices
 - [ ] Hold a message → Pin to the top: it shows above the chat for everyone; ✕ unpins.
 - [ ] Remove someone: they're told why; Ban: they can't rejoin with the same identity.
 - [ ] Approve new joiners on: a new phone waits ("Waiting for the host to let you in…") until let in.
+
+## Phase 5: bridges
+
+Automated: `BridgeTest` is the mesh simulator: phones on localhost with slow, jittery links and clocks seconds apart.
+- `throughTwoBridges`: three hops; checks rosters and hops, mesh time, chat both ways, videos and seeking through
+  bridges, private messages, mute and removal, and a bridge leaving.
+- `fiftyPeople`: 7 bridges with 6 people each; checks everyone sees everyone, clock error and chat latency.
+- `browserBehindABridge`: the page, names, and pictures up and down.
+- `hostGoesQuiet`: the host vanishes mid-video; the longest-joined phone takes over, and everyone is back in about 6 s.
+  The video carries on from the bridge's cached copy, and chat, mutes and ownership come along.
+- `handOver`: the host leaves on purpose; its heir takes over in about half a second.
+- `signedModeration`: signed rules, and signed requests from behind a bridge (unsigned ones are ignored); bridges
+  refuse banned people.
+- `bridgesCacheWhatTheyPassOn`: covers a seek far ahead while the copy fills. The video stays available after
+  whoever added it leaves.
+`ModSigTest` covers signatures, replays, ownership transfer and the rules carrying over on takeover.
+`tools/webtest/sync_test.py <host url> <dir> 20 <bridge url>` puts one browser on the demo host and one on its
+bridge, which `:core:demoHost` starts with a clock 2.5 s off.
+
+On devices (needs three: host, bridge, and someone joining through the bridge)
+- [ ] Host on its hotspot. Phone B joins, then Invite → Extend the party: its hotspot starts (a LocalOnlyHotspot,
+      since the host's is Wi-Fi Direct), and the sheet shows B's own codes.
+- [ ] Phone or iPhone C joins B's codes: People on everyone shows C "2 hops away"; chat and playback both ways.
+- [ ] C plays a video that the host added, and the host plays one that C added.
+- [ ] Sync between the host and C by eye (or stats): within a frame or two.
+- [ ] B stops extending: C drops and keeps trying; B extends again: C comes back by itself.
+- [ ] Host on venue Wi-Fi instead: B's hotspot is Wi-Fi Direct with the same name every time.
+- [ ] People shows C under B; stats show "hops 2", the route through B, and the mesh line.
+- [ ] Host → Leave → "Let B host": B shows "this phone is hosting now"; C carries on without a pause.
+- [ ] Host's phone switched off mid-video (a fresh party): after about 6 s B hosts and the video keeps playing.
+      Phones that were on the host's hotspot ask to join B's.
+- [ ] Owner → ⋮ on someone → Make them the owner: they get the shield; the old owner stays a moderator.
+- [ ] Force-stop the app on a joiner, reopen it: Home says it rejoins the party when it's nearby, and it does.
+- [ ] Play a video twice from behind B: the second time it comes from B's copy (fast, even if whoever added it left).

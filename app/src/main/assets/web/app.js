@@ -204,7 +204,8 @@ function connect() {
       case 'typing': if (m.nodeId) { typingAt[m.nodeId] = Date.now(); renderTyping(); } break;
       case 'burst': floatBurst(m.emoji); break;
       case 'state': if (newer(m, state)) { dlog(`state ${m.epoch} playing=${m.playing} waiting=${m.waiting}`); setState(m); render(); } break;
-      case 'playlist': if (m.version > playlist.version) { playlist = m; renderUpNext(); render(); } break;
+      // A new host (after a takeover) counts versions from the start again, under a higher term.
+      case 'playlist': if ((m.term || 0) > (playlist.term || 0) || ((m.term || 0) === (playlist.term || 0) && m.version > playlist.version)) { playlist = m; renderUpNext(); render(); } break;
       case 'dm': receiveDm(m); break;
       case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); } break;
       case 'held': link = 'held'; render(); break;
@@ -638,6 +639,7 @@ function renderPeople() {
   $('#tab-people').innerHTML = roster.map((m) => {
     const p = m.profile;
     const tags = [m.isHost ? 'host' : null, p.role === 'MODERATOR' ? 'moderator' : null, p.nodeId === nodeId ? 'you' : null, p.isWeb ? 'browser' : null,
+      m.hops > 1 ? `${m.hops} hops away` : null,
       muteOf(p.nodeId) ? 'muted' : null].filter(Boolean).join(' · ');
     const st = m.stats;
     let sync = '';
@@ -667,11 +669,14 @@ function renderStats() {
   const cls = (v) => Math.abs(v) <= 20 ? 'good' : Math.abs(v) <= 80 ? 'warn' : 'bad';
   const host = roster.find((m) => m.isHost);
   const src = item ? (item.sources.map(memberName).find(Boolean) || item.contributor.name) : null;
-  const route = host ? (src && src !== host.profile.name ? `you → ${host.profile.name} → ${src} (source)` : `you → ${host.profile.name} (source)`) : '—';
+  const mine = roster.find((m) => m.profile.nodeId === nodeId);
+  const bridge = mine && mine.via ? memberName(mine.via) : null;
+  const path = ['you', bridge, host && host.profile.name].filter(Boolean);
+  const route = host ? (src && src !== host.profile.name ? `${path.join(' → ')} → ${src} (source)` : `${path.join(' → ')} (source)`) : '—';
   const bitrate = item && item.durationMs > 0 ? `${(item.sizeBytes * 8 / item.durationMs / 1000).toFixed(1)} Mbps` : '—';
   $('#stats').innerHTML = `
     <b>Clock</b> offset ${Math.abs(clock.offset) > 1e10 ? `${(clock.offset / 1e9).toFixed(3)} s` : `${(clock.offset / 1e6).toFixed(1)} ms`} · rtt ${isFinite(clock.bestRtt) ? (clock.bestRtt / 1e6).toFixed(1) : '—'} ms · jitter ${clock.jitterMs.toFixed(1)} ms<br>
-    hops 1 · term ${s ? s.term : '—'} · epoch ${s ? s.epoch : '—'}<br>
+    hops ${mine ? mine.hops : 1} · term ${s ? s.term : '—'} · epoch ${s ? s.epoch : '—'}<br>
     <b>Sync</b> <span class="${cls(syncErr)}">${syncErr >= 0 ? '+' : ''}${syncErr.toFixed(0)} ms</span> · speed ${video.playbackRate.toFixed(2)}×
     <canvas id="spark" width="200" height="28"></canvas>
     seek-lat ${drift.seekLatencyMs.toFixed(0)} ms${lastSeekLatency != null ? ` (last ${lastSeekLatency.toFixed(0)})` : ''} · start-lat ${startLatencyMs.toFixed(0)} ms · buffer ${(bufferAheadMs() / 1000).toFixed(1)} s<br>

@@ -20,8 +20,8 @@ object Ports {
  * Messages. One JSON object each, class discriminator `t`. Between Android peers they travel as
  * length-prefixed frames on [Ports.PEER]; browsers send the same JSON over a WebSocket at `/ws`.
  *
- * Phase 2 is one hop (everyone talks to the host, which is also the sequencer), so messages don't carry the
- * flooding envelope (msgId, ttl, hops) yet; Phase 5 adds it. Fields are additive-only: unknown keys are ignored
+ * The party is a tree: everyone talks to the host (the sequencer and referee) directly or through bridges, which
+ * pass messages up wrapped in [Up] and down in [Down]; party-wide messages go to everyone as they are. Fields are additive-only: unknown keys are ignored
  * and unknown `t` values are dropped, so newer peers can mix with older ones.
  * All `*Ns` times are on a monotonic clock; `*MeshNs` times are on the timekeeper's clock.
  */
@@ -60,6 +60,10 @@ data class Welcome(
     val sequencer: String,
     /** The host's own hotspot, so an Android joiner can remember it. Not sent to browsers. */
     val wifi: WifiCredentials? = null,
+    /** The host's Ed25519 public key (base64), if it signs the party's rules: then rules not signed by it are ignored. */
+    val signKey: String? = null,
+    /** Which host this is: 0 for the first, one more each time another phone takes over (SPEC §5.1). */
+    val term: Long = 0,
 ) : Msg
 
 /** Host → joiner when it won't take the link (wrong protocol version, wrong mesh). */
@@ -200,6 +204,8 @@ data class Member(
     val isHost: Boolean = false,
     val hops: Int = 1,
     val stats: NodeStats? = null,
+    /** The bridge they joined through (null: straight to the host). */
+    val via: String? = null,
 )
 
 /** Node → host about every 2 s: its sync numbers. */
@@ -216,6 +222,64 @@ data class NodeStats(
 /** A debug line from a browser (which has no log of its own), written to the host's log. */
 @Serializable @SerialName("log")
 data class ClientLog(val text: String) : Msg
+
+// ------------------------------------------------------------------ bridges (Phase 5: a tree of hotspots)
+// Only bridges and the host see these; a phone or browser behind a bridge talks to it as it would to a host.
+
+/** Bridge → parent: [msg] (one encoded message) came from [from], [hops] links below the sender of this. */
+@Serializable @SerialName("up")
+data class Up(val from: String, val msg: String, val hops: Int = 1, val web: Boolean = false,
+    /** The bridge [from] is linked to (set by that bridge; passed on unchanged). */
+    val parent: String = "") : Msg
+
+/** Parent → bridge: hand [msg] (one encoded message) to [to], who's somewhere behind the bridge. */
+@Serializable @SerialName("down")
+data class Down(val to: String, val msg: String) : Msg
+
+/** Bridge → parent: [nodeId] left. Parent → bridge, inside a [Down]: drop them. */
+@Serializable @SerialName("gone")
+data class Gone(val nodeId: String) : Msg
+
+// ------------------------------------------------------------------ taking over (SPEC §5.1: failover)
+
+/** A phone that could take over hosting, and how to reach it then. */
+@Serializable
+data class Heir(
+    val nodeId: String,
+    val name: String,
+    /** Its IPv4 addresses, as it sees them. */
+    val addresses: List<String> = emptyList(),
+    val peerPort: Int = Ports.PEER,
+    val httpPort: Int = Ports.HTTP,
+    /** Its own hotspot, if it's extending the party, and its address there. */
+    val wifi: WifiCredentials? = null,
+    val hotspotHost: String? = null,
+)
+
+/**
+ * Host → everyone: who takes over if the host goes quiet for 5 s, in order (the phones that have been in the
+ * party longest first). The first one still around takes over; everyone else finds it.
+ */
+@Serializable @SerialName("heirs")
+data class Heirs(val term: Long, val heirs: List<Heir>) : Msg
+
+/** Phone → host, now and then: how to reach it if it takes over (see [Heir]). */
+@Serializable @SerialName("reach")
+data class Reach(
+    val addresses: List<String>,
+    val peerPort: Int,
+    val httpPort: Int,
+    val wifi: WifiCredentials? = null,
+    val hotspotHost: String? = null,
+) : Msg
+
+/** Host → everyone: the host is leaving on purpose, and [heir] takes over now. */
+@Serializable @SerialName("handover")
+data class Handover(val heir: String, val term: Long) : Msg
+
+/** Phone → host: the videos it holds a whole copy of (contributed or cached), so they outlive whoever added them. */
+@Serializable @SerialName("holding")
+data class Holding(val hashes: List<String>) : Msg
 
 object Wire {
     val json = Json {
