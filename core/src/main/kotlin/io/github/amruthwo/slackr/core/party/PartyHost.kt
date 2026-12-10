@@ -74,6 +74,8 @@ class PartyHost(
     private val watching: Boolean = true,
     /** Reopening a room: its playlist, position and chat. */
     private val restore: RoomSnapshot? = null,
+    /** This device's key pair for private messages (none: it can't send or get them). */
+    private val dmKeys: io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair? = null,
 ) : Party {
     override val isHost = true
     private val _me = MutableStateFlow(profile)
@@ -98,10 +100,108 @@ class PartyHost(
     override val chat: StateFlow<List<ChatMsg>> = _chat
     private val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
     override val typing: StateFlow<Map<String, Long>> = _typing
+
+    // Private messages: sealed end to end; the host only passes them on (or keeps them a day for someone who's away).
+    /** Every DM key seen in this party, so a message still opens after its sender has left. */
+    private val dmKeyBook = ConcurrentHashMap<String, ByteArray>()
+    private val inbox by lazy { io.github.amruthwo.slackr.core.DmInbox(_me.value.nodeId, dmKeys) { dmKeyBook[it] } }
+    private val postbox = io.github.amruthwo.slackr.core.DmPostbox()
+    private val _dms = MutableStateFlow<List<io.github.amruthwo.slackr.core.DmMsg>>(emptyList())
+    override val dms: StateFlow<List<io.github.amruthwo.slackr.core.DmMsg>> = _dms
+
+    override fun sendDm(to: String, text: String, replyTo: String?): Boolean {
+        val dm = inbox.send(to, text, replyTo, System.currentTimeMillis()) ?: return false
+        route(dm.copy(from = _me.value.nodeId, sentAtMs = System.currentTimeMillis()))
+        _dms.value = inbox.all()
+        return true
+    }
+
+    override fun dmSafetyCode(nodeId: String): String? {
+        val mine = dmKeys?.public ?: return null
+        return io.github.amruthwo.slackr.core.DmBox.safetyCode(mine, dmKeyBook[nodeId] ?: return null)
+    }
+
+    private fun route(dm: io.github.amruthwo.slackr.core.Dm) {
+        if (dm.to == _me.value.nodeId) { inbox.receive(dm)?.let { _dms.value = inbox.all() }; return }
+        val s = sessions[dm.to]
+        if (s != null) s.send(dm) else postbox.keep(dm)
+    }
+
+    private fun learnKeys(members: List<Member>) {
+        members.forEach { m -> io.github.amruthwo.slackr.core.DmBox.decodeKey(m.profile.dmKey)?.let { dmKeyBook[m.profile.nodeId] = it } }
+    }
     private val _bursts = MutableSharedFlow<Burst>(extraBufferCapacity = 64)
     override val bursts: SharedFlow<Burst> = _bursts
     private val burstTimes = ConcurrentHashMap<String, ArrayDeque<Long>>()
     private val sequencer = Sequencer(platform::nowNs)
+
+    // ------------------------------------------------------------------ moderation (SPEC §7; the host is the referee)
+
+    private val moderation = io.github.amruthwo.slackr.core.Moderation(profile.nodeId, platform::nowNs)
+    private val _mod = MutableStateFlow(moderation.state)
+    override val mod: StateFlow<io.github.amruthwo.slackr.core.ModState> = _mod
+    /** People who've been in this party since it started: with "approve new joiners", only new faces wait. */
+    private val admitted = ConcurrentHashMap.newKeySet<String>()
+
+    override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) = applyMod(_me.value, cmd)
+
+    private fun modChanged() {
+        _mod.value = moderation.state
+        broadcast(moderation.state)
+        refreshRoster(force = true)
+    }
+
+    private fun nameOf(nodeId: String): String =
+        if (nodeId == _me.value.nodeId) _me.value.name else sessions[nodeId]?.profile?.name ?: "someone"
+
+    private fun note(text: String) = chatChanged(room.note(text))
+
+    private fun applyMod(by: Profile, cmd: io.github.amruthwo.slackr.core.ModCmd) {
+        val target = cmd.target?.let(::nameOf)
+        val out = moderation.apply(by.nodeId, by.name, cmd, ::nameOf) ?: return
+        when (out) {
+            is io.github.amruthwo.slackr.core.Moderation.Outcome.Approved -> sequencer.command(_me.value.nodeId, Cmd(CmdAction.ADD, item = out.item))
+            is io.github.amruthwo.slackr.core.Moderation.Outcome.Announce -> note(out.text)
+            is io.github.amruthwo.slackr.core.Moderation.Outcome.DeleteMsg -> room.delete(out.msgId, by.nodeId, isHost = true)?.let(::chatChanged)
+            is io.github.amruthwo.slackr.core.Moderation.Outcome.Kick -> {
+                val banned = cmd.action == io.github.amruthwo.slackr.core.ModAction.BAN
+                note("${by.name} ${if (banned) "banned" else "removed"} $target.")
+                sessions[out.nodeId]?.refuse(if (banned) "A moderator banned you from this party." else "A moderator removed you from the party. You can rejoin with the invite.")
+            }
+            io.github.amruthwo.slackr.core.Moderation.Outcome.Done -> {}
+        }
+        modChanged()
+    }
+
+    /** A playlist command from [from], as the rules allow: done, turned into a suggestion, or dropped. */
+    private fun playlistCmd(from: Profile, cmd: Cmd) {
+        when (moderation.playlist(from.nodeId, cmd.action)) {
+            io.github.amruthwo.slackr.core.Verdict.ALLOW -> sequencer.command(from.nodeId, sanitize(from, cmd))
+            io.github.amruthwo.slackr.core.Verdict.SUGGEST -> sanitize(from, cmd).item?.let { moderation.suggest(it, from.name); modChanged() }
+            io.github.amruthwo.slackr.core.Verdict.DENY -> {}
+        }
+    }
+
+    /** Approve-new-joiners: holds a newcomer in the lobby until the host answers. True to let them in. */
+    private fun holdForApproval(p: Profile, web: Boolean, transport: Transport): Boolean {
+        val held = Wire.encode(io.github.amruthwo.slackr.core.Held("Waiting for the host to let you in…"))
+        val id = java.util.UUID.randomUUID().toString()
+        val answer = java.util.concurrent.CompletableFuture<Boolean>()
+        answers[id] = answer
+        _lobby.value = _lobby.value.filter { it.profile.nodeId != p.nodeId } + Guest(id, p, "", web)
+        try {
+            // Said again every 10 s, which also keeps their link from timing out while they wait (up to 5 minutes).
+            repeat(30) {
+                if (stopped || runCatching { transport.send(held) }.isFailure) return false
+                val yes = runCatching { answer.get(10, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+                if (yes != null) return yes
+            }
+            return false
+        } finally {
+            answers -= id
+            _lobby.value = _lobby.value.filter { it.id != id }
+        }
+    }
     private val sessions = ConcurrentHashMap<String, Session>()
     @Volatile private var myStats: NodeStats? = null
     @Volatile private var stopped = false
@@ -142,6 +242,8 @@ class PartyHost(
         }
         sequencer.join(_me.value.nodeId, watching = watching)
         restore?.let {
+            it.mod?.let(moderation::restore)
+            _mod.value = moderation.state
             sequencer.restore(it.playlist, it.positionMs)
             room.restore(it.chat)
             _chat.value = room.history()
@@ -150,6 +252,7 @@ class PartyHost(
             var n = 0
             while (!stopped) {
                 sequencer.tick()
+                if (n % 10 == 0 && moderation.expire()) modChanged()
                 if (n++ % 20 == 0) refreshRoster()
                 Thread.sleep(100)
             }
@@ -175,9 +278,7 @@ class PartyHost(
     override fun clockInfo() = ClockInfo(ready = true, offsetNs = 0, bestRttNs = 0, samples = 0)
     override fun mediaUrl(contentHash: String) = "http://127.0.0.1:${http.boundPort}/media/$contentHash?a=$mediaToken"
 
-    override fun command(cmd: Cmd) {
-        sequencer.command(_me.value.nodeId, sanitize(_me.value, cmd))
-    }
+    override fun command(cmd: Cmd) = playlistCmd(_me.value, cmd)
 
     override fun ready(itemId: String) = sequencer.ready(_me.value.nodeId, itemId)
 
@@ -194,7 +295,7 @@ class PartyHost(
     /** The room as it stands, to save and reopen later. */
     fun snapshot(nowWallMs: Long = System.currentTimeMillis()) = RoomSnapshot(
         mesh = meshValue, playlist = _playlist.value, positionMs = _state.value.positionAt(platform.nowNs()),
-        chat = room.history(), savedAtMs = nowWallMs,
+        chat = room.history(), savedAtMs = nowWallMs, mod = moderation.state,
     )
 
     private fun chatChanged(m: ChatMsg) {
@@ -263,10 +364,6 @@ class PartyHost(
         }
     }
 
-    private companion object {
-        /** Until moderation arrives, only the host may clear the playlist or set group bookmarks. */
-        val HOST_ONLY = setOf(CmdAction.CLEAR, CmdAction.BOOKMARK, CmdAction.UNBOOKMARK)
-    }
 
     private fun upstreamFor(contentHash: String): String? {
         val item = _playlist.value.items.firstOrNull { it.contentHash == contentHash } ?: return null
@@ -295,12 +392,13 @@ class PartyHost(
     @Synchronized
     private fun refreshRoster(force: Boolean = false) {
         val members = buildList {
-            add(Member(_me.value, isHost = true, hops = 0, stats = myStats))
-            sessions.values.mapNotNull { s -> s.profile?.let { Member(it, hops = 1, stats = s.stats) } }
+            add(Member(_me.value.copy(role = moderation.roleOf(_me.value.nodeId)), isHost = true, hops = 0, stats = myStats))
+            sessions.values.mapNotNull { s -> s.profile?.let { Member(it.copy(role = moderation.roleOf(it.nodeId)), hops = 1, stats = s.stats) } }
                 .sortedBy { it.profile.name.lowercase() }
                 .let { addAll(it) }
         }
         if (force || members != _roster.value) {
+            learnKeys(members)
             _roster.value = members
             broadcast(Roster(members))
         }
@@ -330,6 +428,12 @@ class PartyHost(
 
         fun send(msg: Msg) = sendText(Wire.encode(msg))
         fun sendText(text: String) { if (!closed && profile != null) outbox.offer(text) }
+
+        /** Tells them why, then hangs up (after the message has had a moment to go). */
+        fun refuse(why: String) {
+            sendText(Wire.encode(Refuse(why)))
+            thread(isDaemon = true) { Thread.sleep(500); close() }
+        }
 
         fun close() {
             closed = true
@@ -365,7 +469,8 @@ class PartyHost(
                     val from = profile ?: continue
                     when (msg) {
                         // Clearing the whole playlist is the host's call (votes come with moderation).
-                        is io.github.amruthwo.slackr.core.Cmd -> if (msg.action !in HOST_ONLY) sequencer.command(from.nodeId, sanitize(from, msg))
+                        is io.github.amruthwo.slackr.core.Cmd -> playlistCmd(from, msg)
+                        is io.github.amruthwo.slackr.core.ModCmd -> applyMod(from, msg)
                         is Ready -> sequencer.ready(from.nodeId, msg.itemId)
                         is NodeStats -> {
                             // A browser only counts as watching once someone tapped "Tap to watch" on it.
@@ -377,14 +482,19 @@ class PartyHost(
                             refreshRoster(force = true)
                         }
                         is ClientLog -> platform.log("web ${from.name}: ${msg.text.take(300)}")
-                        is ChatMsg -> room.post(msg, from)?.let(::chatChanged)
-                        is React -> room.react(msg.msgId, msg.emoji, from.nodeId)?.let(::chatChanged)
-                        is ChatDelete -> room.delete(msg.msgId, from.nodeId, isHost = false)?.let(::chatChanged)
-                        is Typing -> {
+                        // Muted people and slow mode: dropped here, so a modified app can't get round them.
+                        is ChatMsg -> if (moderation.chat(from.nodeId)) room.post(msg, from)?.let(::chatChanged)
+                        is React -> if (moderation.muted(from.nodeId) == null) room.react(msg.msgId, msg.emoji, from.nodeId)?.let(::chatChanged)
+                        is ChatDelete -> room.delete(msg.msgId, from.nodeId, isHost = moderation.isMod(from.nodeId))?.let(::chatChanged)
+                        is Typing -> if (moderation.muted(from.nodeId) == null) {
                             _typing.value = _typing.value + (from.nodeId to System.currentTimeMillis())
                             broadcast(Typing(from.nodeId), except = from.nodeId)
                         }
-                        is Burst -> if (msg.emoji.length <= 16 && allowBurst(from.nodeId)) {
+                        // Stamped with who really sent it; the box is checked by the one it's for.
+                        is io.github.amruthwo.slackr.core.Dm -> if (msg.box.length <= 16_000 && msg.to != from.nodeId && moderation.dm(from.nodeId, msg.to)) {
+                            route(msg.copy(from = from.nodeId, sentAtMs = System.currentTimeMillis()))
+                        }
+                        is Burst -> if (msg.emoji.length <= 16 && moderation.muted(from.nodeId) == null && allowBurst(from.nodeId)) {
                             val b = Burst(msg.emoji, from.nodeId)
                             _bursts.tryEmit(b)
                             broadcast(b, except = from.nodeId)
@@ -411,6 +521,12 @@ class PartyHost(
                 return refuse("This party runs a different version of the app (protocol ${Ports.PROTOCOL_VERSION}, you have ${h.protocol}). Update to join.")
             }
             if (h.meshId != null && h.meshId != meshValue.meshId) return refuse("That invitation is for a different party.")
+            if (moderation.banned(h.profile.nodeId)) return refuse("You can't join this party.")
+            if (moderation.state.approveJoiners && h.profile.nodeId !in admitted && !moderation.isMod(h.profile.nodeId)) {
+                val who = h.profile.copy(name = Profile.cleanName(h.profile.name).ifEmpty { "Guest" })
+                if (!holdForApproval(who, web, transport)) return refuse("The host didn't let you in this time.")
+            }
+            admitted += h.profile.nodeId
             val nodeId = h.profile.nodeId
             if (nodeId.isBlank() || nodeId == _me.value.nodeId) return refuse("Bad node id.")
             httpPort = h.httpPort
@@ -421,8 +537,10 @@ class PartyHost(
             send(_playlist.value)
             send(_state.value)
             send(ChatHistory(room.history()))
+            send(moderation.state)
             sequencer.join(nodeId, hops = 1, watching = !web)
             refreshRoster(force = true)
+            postbox.collect(nodeId, System.currentTimeMillis()).forEach(::send) // messages that came while they were away
             platform.log("${profile?.name} joined from $address${if (web) " (browser)" else ""}")
             return nodeId
         }

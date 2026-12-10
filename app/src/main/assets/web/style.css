@@ -251,3 +251,42 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .bmark { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 12px; background: var(--surface); font-size: 12px; font-weight: 600; max-width: 100%; }
 .bmark svg { width: 15px; height: 15px; fill: #ecb22e; flex: none; }
 .bmark span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Private messages */
+.person .dm-btn { position: relative; margin-left: 6px; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.person .dm-btn svg { width: 22px; height: 22px; fill: #2eb67d; }
+.person .dm-btn .badge { position: absolute; top: 0; right: -2px; margin: 0; }
+.dm { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); max-width: 560px; margin: 0 auto; }
+.dm.hidden { display: none; }
+.dm-head { display: flex; align-items: center; gap: 6px; padding: 12px 12px 8px 16px; border-bottom: 1px solid var(--line, rgba(127,127,127,.25)); }
+.dm-who { flex: 1; min-width: 0; }
+#dm-name { font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-note { font-size: 12px; color: var(--muted); }
+.text-btn { padding: 8px 10px; border-radius: 16px; font-weight: 600; color: var(--primary); }
+.dm-code { margin: 10px 12px; padding: 12px; border-radius: 14px; background: var(--surface); text-align: center; font-size: 13px; }
+.dm-code.hidden { display: none; }
+.dm-code .code { font-size: 24px; font-weight: 600; letter-spacing: 1px; margin-bottom: 6px; }
+.dm-list { flex: 1; overflow-y: auto; padding: 10px 12px; }
+.dm-list .empty { color: var(--muted); text-align: center; padding: 24px; }
+.dm-problem { color: #e01e5a; font-size: 12px; padding: 0 16px; }
+.dm-form { display: flex; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+.dm-form input { flex: 1; min-width: 0; padding: 12px 16px; border-radius: 24px; border: 1px solid var(--line, rgba(127,127,127,.4)); background: transparent; color: inherit; font-size: 16px; }
+.dm-form .send { width: 48px; height: 48px; border-radius: 50%; background: var(--brand-blue); color: #002230; font-size: 18px; }
+
+/* Moderation */
+.composer.hidden { display: none; }
+.mute-note { padding: 14px 16px; color: #e01e5a; font-size: 14px; }
+.slow-note { padding: 2px 16px; color: var(--muted); font-size: 12px; }
+.mute-note.hidden, .slow-note.hidden, .pinned.hidden { display: none; }
+.chat-list .sys { text-align: center; color: var(--muted); font-size: 12px; padding: 8px 24px; }
+.pinned { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--surface); }
+.pinned > div { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 12px; }
+.pinned b { color: var(--primary); }
+.pinned span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sugg { display: flex; align-items: center; gap: 4px; padding: 4px 6px; }
+.sugg .t { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.sugg .t span { color: var(--muted); font-size: 12px; }
+.text-btn.no { color: #e01e5a; }
+.msg-menu .danger { color: #e01e5a; }
+.person .mod-btn { width: 36px; height: 36px; font-size: 20px; }
+.ctl:disabled, #seek:disabled { opacity: .35; }

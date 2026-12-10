@@ -119,6 +119,11 @@ class Screenshots {
         override fun deleteChat(msgId: String) {}
         override fun typing() {}
         override fun burst(emoji: String) {}
+        override val mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState(owner = "host"))
+        override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) {}
+        override val dms = MutableStateFlow(emptyList<io.github.amruthwo.slackr.core.DmMsg>())
+        override fun sendDm(to: String, text: String, replyTo: String?) = false
+        override fun dmSafetyCode(nodeId: String): String? = null
         override fun imageUrl(hash: String) = ""
         override fun uploadImage(bytes: ByteArray): io.github.amruthwo.slackr.core.ChatImage? = null
         override val me = MutableStateFlow(me)

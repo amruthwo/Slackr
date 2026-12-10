@@ -13,5 +13,7 @@ data class RoomSnapshot(
     val playlist: PlaylistState = PlaylistState(),
     val positionMs: Long = 0,
     val chat: List<ChatMsg> = emptyList(),
+    /** The party's rules: mode, moderators, bans and so on. */
+    val mod: ModState? = null,
     val savedAtMs: Long = 0,
 )

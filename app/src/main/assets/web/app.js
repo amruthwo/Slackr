@@ -56,7 +56,14 @@ const nodeId = store.get('nodeId', null) || (() => { const id = newNodeId(); sto
 let profile = store.get('profile', null); // { name, emoji, color }
 const COLORS = ['BLUE', 'GREEN', 'RED', 'YELLOW', 'SLATE', 'SAND'];
 const invite = Object.fromEntries(location.hash.replace(/^#/, '').split('&').filter((p) => p.includes('=')).map((p) => p.split('=').map(decodeURIComponent)));
-const myProfile = () => ({ nodeId, name: profile.name, emoji: profile.emoji, color: profile.color, isWeb: true, role: 'MEMBER' });
+// The key pair for private messages: made once and kept in this browser (link.js has the scheme).
+const dmKP = (() => {
+  let s = SlackrLink.unb64(store.get('dmSecret', '') || '');
+  if (!s || s.length !== 32) { s = nacl.randomBytes(32); store.set('dmSecret', SlackrLink.b64(s)); }
+  return SlackrLink.dm.keyPair(s);
+})();
+const myProfile = () => ({ nodeId, name: profile.name, emoji: profile.emoji, color: profile.color, isWeb: true, role: 'MEMBER',
+  dmKey: SlackrLink.b64(dmKP.publicKey) });
 
 // ------------------------------------------------------------------ clock sync (mirrors RTH's browser ClockSync)
 class ClockSync {
@@ -198,8 +205,12 @@ function connect() {
       case 'burst': floatBurst(m.emoji); break;
       case 'state': if (newer(m, state)) { dlog(`state ${m.epoch} playing=${m.playing} waiting=${m.waiting}`); setState(m); render(); } break;
       case 'playlist': if (m.version > playlist.version) { playlist = m; renderUpNext(); render(); } break;
+      case 'dm': receiveDm(m); break;
+      case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); } break;
+      case 'held': link = 'held'; render(); break;
       case 'roster': {
         roster = m.members;
+        for (const x of roster) { const k = x.profile.dmKey && SlackrLink.unb64(x.profile.dmKey); if (k && k.length === 32) dmKeyBook[x.profile.nodeId] = k; }
         const mine = roster.find((x) => x.profile.nodeId === nodeId);
         if (mine && profile && mine.profile.name !== profile.name) { profile.name = mine.profile.name; store.set('profile', profile); }
         renderPeople(); renderChat(); render(); break;
@@ -230,6 +241,32 @@ function reportStats() {
   send({ t: 'stats', syncErrorMs: Math.round(syncErr * 10) / 10, clockRttMs: isFinite(clock.bestRtt) ? clock.bestRtt / 1e6 : -1,
     speed: video.playbackRate, buffering: isStalled(), bufferAheadMs: bufferAheadMs(), watching: started });
 }
+
+// ------------------------------------------------------------------ moderation (the host enforces it; this just shows it)
+let modState = { mode: 'OPEN', owner: '', moderators: [], mutes: [], suggestions: [], slowModeSec: 0, pinned: null, version: -1 };
+const meshNowNs = () => (clock.ready ? clock.toMesh(nowNs()) : 0);
+const isMod = (id) => id === modState.owner || (modState.moderators || []).includes(id);
+const muteOf = (id) => (modState.mutes || []).find((m) => m.nodeId === id && (m.untilMeshNs == null || m.untilMeshNs > meshNowNs()));
+const canControl = () => !muteOf(nodeId) && (isMod(nodeId) || modState.mode === 'OPEN');
+function muteNote(m) {
+  if (m.untilMeshNs == null) return `Muted by ${m.byName} until a moderator unmutes you`;
+  const left = Math.max(0, Math.round((m.untilMeshNs - meshNowNs()) / 1e9));
+  return `Muted by ${m.byName} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`;
+}
+function applyPerms() {
+  const mute = muteOf(nodeId);
+  $('#composer').classList.toggle('hidden', !!mute);
+  $('#mute-note').classList.toggle('hidden', !mute);
+  if (mute) $('#mute-note').textContent = muteNote(mute);
+  const slow = modState.slowModeSec > 0 && !isMod(nodeId);
+  $('#slow-note').classList.toggle('hidden', !slow || !!mute);
+  if (slow) $('#slow-note').textContent = slowWait() > 0 ? `Slow mode: you can send again in ${slowWait()} s` : `Slow mode: one message every ${modState.slowModeSec} s`;
+  render();
+}
+let lastSentAt = 0;
+const slowWait = () => Math.max(0, Math.ceil(modState.slowModeSec - (Date.now() - lastSentAt) / 1000));
+setInterval(() => { if ((modState.mutes || []).length || modState.slowModeSec) applyPerms(); }, 1000);
+function modCmd(action, extra = {}) { send({ t: 'modCmd', action, ...extra }); }
 
 // Jump back: after a jump of more than 30 s in a video of 10+ min (a seek, or an @15:23 chip), a marker on the
 // progress bar takes everyone back to where they were, for a minute. (Same rules as core/JumpBack.kt.)
@@ -446,14 +483,14 @@ function render() {
   const people = roster.length;
   st.className = link === 'connected' ? 'live' : link === 'refused' ? 'bad' : 'muted';
   st.textContent = link === 'connected' ? `Live · ${people} ${people === 1 ? 'person' : 'people'}` :
-    link === 'refused' ? "Couldn't join" : link === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+    link === 'refused' ? "Couldn't join" : link === 'reconnecting' ? 'Reconnecting…' : link === 'held' ? 'Waiting to be let in…' : 'Connecting…';
   if (profile) $('#me-btn').innerHTML = avatar(profile);
 
   const s = state;
   const msg = $('#stage-msg');
   const item = s && s.itemId ? itemById(s.itemId) : null;
   if (link === 'refused') msg.innerHTML = esc(refusal || "The host didn't let this browser join.");
-  else if (link !== 'connected') msg.innerHTML = `<div><div class="spinner"></div>${link === 'reconnecting' ? 'Lost the host. Trying again…' : 'Joining…'}</div>`;
+  else if (link !== 'connected') msg.innerHTML = `<div><div class="spinner"></div>${link === 'reconnecting' ? 'Lost the host. Trying again…' : link === 'held' ? 'Waiting for the host to let you in…' : 'Joining…'}</div>`;
   else if (!s || !s.itemId) msg.innerHTML = playlist.items.length ? 'Nothing playing. Pick something from Up next.' : 'Nothing playing yet.<br>Add videos from the app on an Android phone.';
   else if (unsupported) msg.innerHTML = `This browser can't play this video (${esc(unsupported)}).<br>Ask whoever added it to convert it for everyone.`;
   else if (s.waiting) msg.innerHTML = '<div><div class="spinner"></div>Getting everyone ready…</div>';
@@ -465,10 +502,11 @@ function render() {
   pb.innerHTML = svg(playing ? 'pause' : 'play');
   pb.classList.toggle('playing', playing);
   pb.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-  pb.disabled = link !== 'connected' || playlist.items.length === 0;
-  $('#prev-btn').disabled = !item;
-  $('#next-btn').disabled = !item || playlist.currentIndex >= playlist.items.length - 1 && !playlist.loop;
-  $('#seek').disabled = !item;
+  const c = canControl(); // moderated mode or muted: watch only
+  pb.disabled = !c || link !== 'connected' || playlist.items.length === 0;
+  $('#prev-btn').disabled = !c || !item;
+  $('#next-btn').disabled = !c || !item || playlist.currentIndex >= playlist.items.length - 1 && !playlist.loop;
+  $('#seek').disabled = !c || !item;
   $('#dur').textContent = fmt(s ? s.durationMs : 0);
   if (!playing) showControls(true);
   renderTime();
@@ -496,7 +534,11 @@ function renderUpNext() {
     const it = items.find((x) => x.itemId === b.itemId); if (!it) return '';
     return `<button class="bmark" data-act="bmark" data-item="${esc(b.itemId)}" data-pos="${b.positionMs}">${svg('bookmark')}<span>${esc(b.label || it.title)} · ${fmt(b.positionMs)}</span></button>`;
   }).join('');
-  el.innerHTML = (marks ? `<div class="section-label">Bookmarks</div><div class="bmarks">${marks}</div>` : '') + head + `<div class="hint-line">Tap to play · swipe right to play next, left to remove · drag ≡ to reorder</div>` + items.map((it, i) => {
+  const sugg = isMod(nodeId) ? (modState.suggestions || []).map((sg) => `<div class="sugg"><div class="t"><b>${esc(sg.item.title)}</b><span>From ${esc(sg.byName)}</span></div>
+    <button class="text-btn no" data-act="reject" data-item="${esc(sg.item.itemId)}">No</button><button class="text-btn" data-act="approve" data-item="${esc(sg.item.itemId)}">Add</button></div>`).join('') : '';
+  const hint = canControl() ? 'Tap to play · swipe right to play next, left to remove · drag ≡ to reorder'
+    : muteOf(nodeId) ? esc(muteNote(muteOf(nodeId))) : 'Moderated party: moderators run the playlist.';
+  el.innerHTML = (sugg ? `<div class="section-label">Suggestions</div>${sugg}` : '') + (marks ? `<div class="section-label">Bookmarks</div><div class="bmarks">${marks}</div>` : '') + head + `<div class="hint-line">${hint}</div>` + items.map((it, i) => {
     const cur = i === playlist.currentIndex;
     const gone = playlist.unavailable.includes(it.itemId);
     const by = it.contributor.nodeId === nodeId ? 'you' : (memberName(it.contributor.nodeId) || it.contributor.name);
@@ -512,6 +554,8 @@ function renderUpNext() {
 }
 $('#tab-next').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'approve' || b.dataset.act === 'reject') return modCmd(b.dataset.act.toUpperCase(), { itemId: b.dataset.item });
+  if (!canControl()) return;
   if (b.dataset.act === 'loop') return cmd('SET_LOOP', { loop: !playlist.loop });
   if (b.dataset.act === 'shuffle') return cmd('SHUFFLE_REST');
   if (b.dataset.act === 'bmark') {
@@ -524,7 +568,7 @@ $('#tab-next').addEventListener('click', (e) => {
 // Rows: tap = play now, swipe right = play next, swipe left = remove, drag the handle = reorder.
 function playNextIndex(i) { return i > playlist.currentIndex ? playlist.currentIndex + 1 : playlist.currentIndex; }
 $('#tab-next').addEventListener('pointerdown', (e) => {
-  const wrap = e.target.closest('.row-wrap'); if (!wrap || e.button > 0) return;
+  const wrap = e.target.closest('.row-wrap'); if (!wrap || e.button > 0 || !canControl()) return;
   const row = wrap.querySelector('.item');
   const id = wrap.dataset.id;
   const g = { id, wrap, row, x0: e.clientX, y0: e.clientY, mode: e.target.closest('.handle') ? 'drag' : 'maybe', dx: 0, dy: 0, stale: false };
@@ -593,7 +637,8 @@ $('#tab-next').addEventListener('pointercancel', (e) => endRowGesture(e, true));
 function renderPeople() {
   $('#tab-people').innerHTML = roster.map((m) => {
     const p = m.profile;
-    const tags = [m.isHost ? 'host' : null, p.nodeId === nodeId ? 'you' : null, p.isWeb ? 'browser' : null].filter(Boolean).join(' · ');
+    const tags = [m.isHost ? 'host' : null, p.role === 'MODERATOR' ? 'moderator' : null, p.nodeId === nodeId ? 'you' : null, p.isWeb ? 'browser' : null,
+      muteOf(p.nodeId) ? 'muted' : null].filter(Boolean).join(' · ');
     const st = m.stats;
     let sync = '';
     if (m.isHost) sync = '<span class="sync good">timekeeper</span>';
@@ -603,8 +648,15 @@ function renderPeople() {
       const e = Math.round(st.syncErrorMs);
       sync = Math.abs(e) <= 20 ? `<span class="sync good">in sync</span>` : `<span class="sync warn">${e > 0 ? '+' : ''}${e} ms</span>`;
     }
-    return `<div class="person">${avatar(p)}<div class="name">${esc(p.name)} <span class="tags">${tags ? '· ' + esc(tags) : ''}</span></div>${sync}</div>`;
+    const n = unreadDm(p.nodeId);
+    const dmBtn = p.nodeId !== nodeId && p.dmKey
+      ? `<button class="dm-btn" data-dm="${esc(p.nodeId)}" aria-label="Message ${esc(p.name)} privately">${svg('chat')}${n ? `<span class="badge">${n}</span>` : ''}</button>` : '';
+    const modBtn = isMod(nodeId) && modState.mode === 'MODERATED' && p.nodeId !== nodeId && !m.isHost && !isMod(p.nodeId)
+      ? `<button class="mod-btn icon-btn" data-modfor="${esc(p.nodeId)}" aria-label="Moderate ${esc(p.name)}">⋮</button>` : '';
+    return `<div class="person">${avatar(p)}<div class="name">${esc(p.name)} <span class="tags">${tags ? '· ' + esc(tags) : ''}</span></div>${sync}${dmBtn}${modBtn}</div>`;
   }).join('');
+  const total = unreadDm();
+  const b = $('#dm-unread'); b.textContent = String(total); b.classList.toggle('hidden', total === 0);
 }
 
 // ------------------------------------------------------------------ stats for nerds
@@ -758,9 +810,14 @@ function renderChat() {
   const list = sortedChat();
   if (tab === 'chat') chatSeen = lastSeq();
   let prev = null;
+  const pin = modState.pinned && chatMsgs.get(modState.pinned);
+  $('#pinned').classList.toggle('hidden', !pin || pin.deleted);
+  if (pin && !pin.deleted) $('#pinned').innerHTML = `<span>📌</span><div><b>${esc(pin.authorName)}</b><span>${esc(pin.text || (pin.image ? 'Picture' : ''))}</span></div>` +
+    (isMod(nodeId) ? '<button class="icon-btn" data-act="unpin" aria-label="Unpin">✕</button>' : '');
   $('#chat-list').innerHTML = list.length ? list.map((m) => {
+    if (m.system) { prev = m; return `<div class="sys">${esc(m.text)}</div>`; }
     const mine = m.author === nodeId;
-    const first = !prev || prev.author !== m.author || m.sentAtMs - prev.sentAtMs > 300000 || prev.deleted;
+    const first = !prev || prev.author !== m.author || m.sentAtMs - prev.sentAtMs > 300000 || prev.deleted || prev.system;
     prev = m;
     const who = roster.find((x) => x.profile.nodeId === m.author);
     const p = who ? who.profile : { name: m.authorName, emoji: '🙂', color: 'SLATE' };
@@ -788,10 +845,92 @@ function renderTyping() {
 }
 setInterval(renderTyping, 1000);
 
+// ------------------------------------------------------------------ private messages (sealed end to end)
+const dmKeyBook = {};          // nodeId → their DM public key, every one seen in this party
+const dms = new Map();          // msgId → { msgId, peer, mine, text, atMs }
+const dmRead = {};              // peer → newest read (ms)
+let dmPeer = null;              // whose conversation is open
+const unreadDm = (peer) => [...dms.values()].filter((d) => !d.mine && (!peer || d.peer === peer) && d.atMs > (dmRead[d.peer] || 0)).length;
+
+function receiveDm(m) {
+  const theirs = dmKeyBook[m.from];
+  if (m.to !== nodeId || !m.from || !theirs || dms.has(m.msgId)) return;
+  const body = SlackrLink.dm.open(m, dmKP, theirs);
+  if (!body || body.to !== nodeId || typeof body.text !== 'string') return;
+  dms.set(m.msgId, { msgId: m.msgId, peer: m.from, mine: false, text: body.text.slice(0, 2000), atMs: m.sentAtMs || Date.now() });
+  renderDm(); renderPeople();
+}
+function sendDm(text) {
+  const theirs = dmKeyBook[dmPeer];
+  text = text.trim().slice(0, 2000);
+  if (!theirs || !text) return false;
+  const msgId = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const { nonce, box } = SlackrLink.dm.seal({ text, to: dmPeer }, dmKP, theirs);
+  send({ t: 'dm', msgId, to: dmPeer, nonce, box });
+  dms.set(msgId, { msgId, peer: dmPeer, mine: true, text, atMs: Date.now() });
+  renderDm();
+  return true;
+}
+function openDm(peer) { dmPeer = peer; $('#dm').classList.remove('hidden'); $('#dm-code').classList.add('hidden'); renderDm(); $('#dm-input').focus(); }
+function closeDm() { dmPeer = null; $('#dm').classList.add('hidden'); renderPeople(); }
+function renderDm() {
+  if (!dmPeer) return;
+  const who = roster.find((x) => x.profile.nodeId === dmPeer);
+  $('#dm-name').textContent = who ? who.profile.name : 'Not here right now';
+  const list = [...dms.values()].filter((d) => d.peer === dmPeer).sort((a, b) => a.atMs - b.atMs);
+  const last = list.filter((d) => !d.mine).pop();
+  if (last) dmRead[dmPeer] = Math.max(dmRead[dmPeer] || 0, last.atMs);
+  const names = roster.map((x) => x.profile.name);
+  $('#dm-list').innerHTML = list.length ? list.map((d) => `<div class="msg ${d.mine ? 'mine' : ''}"><div class="col"><div class="bubble">${chatHtml(d.text, names)}</div>` +
+    `<div class="meta">${esc(new Date(d.atMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</div></div></div>`).join('')
+    : '<div class="empty">Say hi. These messages stay on your two screens and vanish when the party ends.</div>';
+  const l = $('#dm-list'); l.scrollTop = l.scrollHeight;
+}
+$('#dm-close').addEventListener('click', closeDm);
+$('#dm-check').addEventListener('click', () => {
+  const theirs = dmKeyBook[dmPeer];
+  const who = roster.find((x) => x.profile.nodeId === dmPeer);
+  const first = who ? who.profile.name.split(' ')[0] : 'them';
+  $('#dm-code').innerHTML = theirs
+    ? `<div class="code">${SlackrLink.dm.safetyCode(dmKP.publicKey, theirs)}</div><div>Ask ${esc(first)} to tap Check too. If you both see these numbers, nobody in between can read your messages.</div>`
+    : '<div>They\'re on an app that can\'t get private messages yet.</div>';
+  $('#dm-code').classList.toggle('hidden');
+});
+$('#dm-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const i = $('#dm-input');
+  if (sendDm(i.value)) { i.value = ''; $('#dm-problem').textContent = ''; }
+  else if (i.value.trim()) $('#dm-problem').textContent = dmKeyBook[dmPeer] ? '' : 'They can\'t get private messages (an older app).';
+});
+$('#tab-people').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dm]'); if (b) return openDm(b.dataset.dm);
+  const mb = e.target.closest('[data-modfor]'); if (!mb) return;
+  // A moderator's menu for one person (reuses the message menu's look).
+  const target = mb.dataset.modfor;
+  closeMsgMenu();
+  msgMenu = document.createElement('div');
+  msgMenu.className = 'msg-menu';
+  msgMenu.innerHTML = muteOf(target) ? '<button data-m="UNMUTE">Unmute</button>'
+    : '<button data-m="MUTE" data-s="60">Mute for 60 seconds</button><button data-m="MUTE" data-s="300">Mute for 5 minutes</button><button data-m="MUTE">Mute until I lift it</button>';
+  msgMenu.innerHTML += '<button data-m="KICK">Remove from the party</button><button data-m="BAN" class="danger">Ban</button>';
+  document.body.appendChild(msgMenu);
+  const r = mb.getBoundingClientRect(), mr = msgMenu.getBoundingClientRect();
+  msgMenu.style.left = `${Math.max(8, r.right - mr.width)}px`;
+  msgMenu.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - mr.height - 8))}px`;
+  msgMenu.addEventListener('click', (ev) => {
+    const x = ev.target.closest('button[data-m]'); if (!x) return;
+    modCmd(x.dataset.m, { target, seconds: x.dataset.s ? Number(x.dataset.s) : null });
+    closeMsgMenu();
+  });
+});
+$('#pinned').addEventListener('click', (e) => { if (e.target.closest('[data-act=unpin]')) modCmd('UNPIN'); });
+
 function sendChat() {
   const input = $('#chat-input');
   const text = input.value.trim();
   if (!text) return;
+  // Slow mode: the host drops a message sent too soon, so keep it in the box until it may go.
+  if (modState.slowModeSec > 0 && !isMod(nodeId)) { if (slowWait() > 0) { applyPerms(); return; } lastSentAt = Date.now(); applyPerms(); }
   const ms = stampMs(text);
   const item = state && state.itemId ? playlist.items.find((i) => i.itemId === state.itemId) : null;
   const msgId = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -897,7 +1036,8 @@ function openMsgMenu(row, x, y) {
   msgMenu.className = 'msg-menu';
   msgMenu.innerHTML = `<div class="menu-emoji">${QUICK.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
     <button data-act="reply">Reply</button><button data-act="copy">Copy text</button>
-    ${mine ? '<button data-act="del">Delete</button>' : ''}`;
+    ${isMod(nodeId) ? '<button data-act="pin">Pin to the top</button>' : ''}
+    ${mine || isMod(nodeId) ? `<button data-act="del">${mine ? 'Delete' : 'Delete for everyone'}</button>` : ''}`;
   document.body.appendChild(msgMenu);
   const r = msgMenu.getBoundingClientRect();
   msgMenu.style.left = `${Math.max(8, Math.min(x - r.width / 2, innerWidth - r.width - 8))}px`;
@@ -908,6 +1048,7 @@ function openMsgMenu(row, x, y) {
     else if (b.dataset.act === 'reply') setReply(m);
     else if (b.dataset.act === 'copy') { if (navigator.clipboard) navigator.clipboard.writeText(m.text).catch(() => {}); }
     else if (b.dataset.act === 'del') send({ t: 'chatDelete', msgId: m.msgId });
+    else if (b.dataset.act === 'pin') modCmd('PIN', { msgId: m.msgId });
     closeMsgMenu();
   });
 }

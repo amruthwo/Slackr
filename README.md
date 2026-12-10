@@ -19,8 +19,8 @@ It runs peer to peer: Android phones host the Wi-Fi and pass videos along, and i
 browser. There's no server, no cloud and no account; nothing leaves the group.
 
 **Status:** early. Watching together works: host a hotspot or use your Wi-Fi, invite by QR code, build a shared
-playlist, watch in sync and chat beside the video, on Android and in the browser. Private messages, the mesh and
-moderation come next.
+playlist, watch in sync, chat beside the video and message people privately (end to end), on Android and in
+the browser. Parties can be open or moderated. The mesh comes next.
 
 ## Features
 
@@ -55,12 +55,14 @@ moderation come next.
 - **A welcome tour**, which you can replay from Settings.
 
 **💬 Chat**: group chat beside the video with pictures and GIFs, replies, reactions, live reactions floating over
-the video, and `@1:23` timestamps that jump everyone to that moment. (Private messages, end-to-end encrypted, are
-next.)
+the video, and `@1:23` timestamps that jump everyone to that moment. Private messages are end-to-end encrypted: the
+host passes them on but can't read them, and a safety code on both screens shows nobody's in between.
 
 **🕸️ Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
 
-**🛡️ Moderation**: open mode where everyone drives, or moderated mode with suggestions, mutes and approvals.
+**🛡️ Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
+moderators run the playlist. Moderators can mute (60 s, 5 min or until lifted), remove and ban people, pin a
+message and turn on slow mode; the host can also make new joiners wait to be let in.
 
 **⬇️ Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 

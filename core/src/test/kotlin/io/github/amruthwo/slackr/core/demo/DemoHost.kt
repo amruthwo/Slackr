@@ -80,6 +80,21 @@ fun main(args: Array<String>) {
     val invite = Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "127.0.0.1")
     println("JOIN ${invite.webUrl()}")
     println("names: ${Names.random().name}")
+    // For tests: moderation requests as the host, one JSON ModCmd per line appended to build/demo-cmds.txt.
+    val cmds = java.io.File("build/demo-cmds.txt").apply { parentFile.mkdirs(); writeText("") }
+    println("CMDS ${cmds.absolutePath}")
+    kotlin.concurrent.thread(isDaemon = true) {
+        var done = 0
+        while (true) {
+            Thread.sleep(200)
+            val lines = runCatching { cmds.readLines() }.getOrDefault(emptyList())
+            lines.drop(done).filter { it.isNotBlank() }.forEach { line ->
+                runCatching { host.moderate(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.ModCmd.serializer(), line)) }
+                    .onFailure { println("bad command: $line ($it)") }
+            }
+            done = lines.size
+        }
+    }
     while (true) {
         Thread.sleep(2_000)
         val s = host.state.value

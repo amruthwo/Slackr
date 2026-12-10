@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LibraryTab(adder: QueueAdder) {
+internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lib by Library.state.collectAsState()
@@ -98,7 +98,8 @@ internal fun LibraryTab(adder: QueueAdder) {
     fun queue(videos: List<LibVideo>) {
         adder.take(videos.map { Uri.parse(it.uri) })
         added += videos.map { it.uri }
-        note = if (videos.size == 1) "Adding ${videos[0].title} to Up next…" else "Adding ${videos.size} videos to Up next…"
+        val verb = if (suggest) "Suggesting" else "Adding"
+        note = if (videos.size == 1) "$verb ${videos[0].title}…" else "$verb ${videos.size} videos…"
     }
 
     BackHandler(enabled = path.isNotEmpty() && query.isBlank()) { path = Folders.parent(path) }

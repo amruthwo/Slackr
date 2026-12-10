@@ -109,8 +109,8 @@ val welcomeTour = listOf(
         "Start makes a party, on its own hotspot or on the Wi-Fi you're on. Others scan its QR code; iPhones and laptops " +
             "scan the other code and watch in the browser. On the same Wi-Fi you can also ask to join, and the host lets you in."),
     TourPage("🎬", "Up next",
-        "Everyone can add videos from their phone, and they play from there. Tap one to play it now, swipe right to play " +
-            "it next, swipe left to remove it, and drag the handle to reorder."),
+        "Everyone adds videos from their Library tab (folders and videos on their phone), and they play from that phone. " +
+            "In Up next, tap one to play it now, swipe right to play it next, swipe left to remove it, and drag the handle to reorder."),
     TourPage("💬", "Chat",
         "Messages, pictures and GIFs alongside the video. Hold a message to react or reply, double-tap for ❤️. Type @1:23 " +
             "and everyone can jump to that moment. 😊 sends live reactions floating over everyone's video."),

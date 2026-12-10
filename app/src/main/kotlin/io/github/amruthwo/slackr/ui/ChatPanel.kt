@@ -115,6 +115,9 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
     var replyTo by remember { mutableStateOf<ChatMsg?>(null) }
     var reactBar by remember { mutableStateOf(false) }
     var lastTyping by remember { mutableLongStateOf(0L) }
+    val perms = rememberPerms(party)
+    var lastSent by remember { mutableLongStateOf(0L) }
+    var slowNote by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val byId = remember(messages) { messages.associateBy { it.msgId } }
@@ -132,6 +135,14 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
     fun send() {
         val text = draft.text.toString().trim()
         if (text.isEmpty()) return
+        // Slow mode: the host would drop a message sent too soon, so keep it in the box until it may go.
+        val slow = perms.state.slowModeSec
+        if (slow > 0 && !perms.isMod) {
+            val wait = slow - (System.currentTimeMillis() - lastSent) / 1000
+            if (wait > 0) { slowNote = "Slow mode: you can send again in $wait s"; return }
+            lastSent = System.currentTimeMillis()
+        }
+        slowNote = null
         party.sendChat(text, replyTo?.msgId)
         draft.clearText(); replyTo = null
         scope.launch { list.animateScrollToItem(0) }
@@ -164,6 +175,7 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
     }
 
     Column(modifier) {
+        perms.state.pinned?.let(byId::get)?.takeIf { !it.deleted }?.let { p -> PinnedBar(p, perms.isMod) { party.moderate(io.github.amruthwo.slackr.core.ModCmd(io.github.amruthwo.slackr.core.ModAction.UNPIN)) } }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
                 Text("Say hi! Type @1:23 to point at a moment in the video.",
@@ -176,9 +188,9 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
                 items(reversed.size, key = { reversed[it].msgId }) { i ->
                     val m = reversed[i]
                     val prev = reversed.getOrNull(i + 1) // older
-                    val first = prev == null || prev.author != m.author || m.sentAtMs - prev.sentAtMs > 5 * 60_000 || prev.deleted
-                    Message(party, m, mine = m.author == me.nodeId, first = first, roster = roster, names = names, myName = me.name,
-                        quoted = m.replyTo?.let(byId::get), isHost = party.isHost, currentItem = state.itemId, myId = me.nodeId,
+                    val first = prev == null || prev.author != m.author || m.sentAtMs - prev.sentAtMs > 5 * 60_000 || prev.deleted || prev.system
+                    if (m.system) SystemLine(m, Modifier.animateItem()) else Message(party, m, mine = m.author == me.nodeId, first = first, roster = roster, names = names, myName = me.name,
+                        quoted = m.replyTo?.let(byId::get), isHost = perms.isMod, currentItem = state.itemId, myId = me.nodeId,
                         onReply = { replyTo = it }, modifier = Modifier.animateItem())
                 }
             }
@@ -205,6 +217,16 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
                 }
                 IconButton(onClick = { replyTo = null }) { Icon(Icons.Rounded.Close, "Cancel reply") }
             }
+        }
+        val muted = perms.muted
+        if (muted != null) {
+            // Muted: no composer, just why and for how long. (The host drops their messages anyway.)
+            Text(muteNote(muted, perms.meshNs), color = LocalSemantic.current.mod, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth().padding(16.dp))
+        } else Column {
+        (slowNote ?: perms.state.slowModeSec.takeIf { it > 0 && !perms.isMod }?.let { "Slow mode: one message every $it s" })?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
         if (reactBar) {
             // Live reactions: float over everyone's video.
@@ -247,6 +269,7 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
             FilledIconButton(onClick = ::send, enabled = draft.text.isNotBlank(), modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.Send, "Send")
             }
+        }
         }
     }
 }
@@ -341,6 +364,8 @@ private fun Message(
                     }
                     DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply(m) })
                     DropdownMenuItem(text = { Text("Copy text") }, onClick = { menu = false; clipboard.setText(AnnotatedString(m.text)) })
+                    if (isHost) DropdownMenuItem(text = { Text("Pin to the top") },
+                        onClick = { menu = false; party.moderate(io.github.amruthwo.slackr.core.ModCmd(io.github.amruthwo.slackr.core.ModAction.PIN, msgId = m.msgId)) })
                     if (mine || isHost) DropdownMenuItem(text = { Text(if (mine) "Delete" else "Delete for everyone") },
                         onClick = { menu = false; party.deleteChat(m.msgId) })
                 }
@@ -429,6 +454,30 @@ internal fun BurstLayer(party: Party, modifier: Modifier = Modifier) {
                         },
                 )
             }
+        }
+    }
+}
+
+/** A quiet line from the party itself, such as "Mo muted Ann for 5 minutes". */
+@Composable
+private fun SystemLine(m: ChatMsg, modifier: Modifier) {
+    Text(m.text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp))
+}
+
+/** The pinned message, kept above the chat. Moderators can unpin it. */
+@Composable
+private fun PinnedBar(m: ChatMsg, canUnpin: Boolean, onUnpin: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("📌", fontSize = 16.sp)
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(m.authorName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(m.text.ifEmpty { if (m.image != null) "Picture" else "" }, style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            if (canUnpin) IconButton(onClick = onUnpin) { Icon(Icons.Rounded.Close, "Unpin") }
         }
     }
 }

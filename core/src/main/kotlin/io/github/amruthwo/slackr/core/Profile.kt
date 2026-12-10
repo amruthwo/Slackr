@@ -21,6 +21,8 @@ data class Profile(
     val photoHash: String? = null,
     val isWeb: Boolean = false,
     val role: Role = Role.MEMBER,
+    /** Public X25519 key for private messages (base64), if this device can receive them. */
+    val dmKey: String? = null,
 ) {
     companion object {
         const val MAX_NAME = 32

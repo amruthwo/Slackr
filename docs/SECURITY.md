@@ -57,18 +57,43 @@ keeps only real JPEG, PNG, GIF and WebP files, judged by their first bytes.
 Open to anyone on the network: the web page itself, `/version`, `/apk` (so people can install the app from the
 host) and `/name` (name suggestions).
 
+## Private messages
+
+Private messages are sealed end to end, on top of the sealed links: the host passes them along (or keeps them
+for up to a day for someone who's away) but can't read them.
+
+- Every device has a second key pair, X25519, just for these. A phone derives it from its identity seed
+  (`HKDF-SHA-512(seed, info "slackr dm key")`), so it lives under the same Android Keystore wrapping; a browser makes
+  a random one and keeps it in its local storage. The public half travels in the profile (`dmKey`).
+- `key = HKDF-SHA-512(X25519(mine, theirs), salt "slackr dm", info lo | hi)`, where lo and hi are the two public
+  keys in byte order, so both sides get the same key.
+- `box = secretbox(json {text, to, replyTo?}, random 24-byte nonce, key)`, sent as `dm {msgId, to, nonce, box}`.
+  The host adds `from` (the link it came in on) and the time. The recipient opens it with the key of whoever
+  `from` says, and drops it unless it opens and the `to` inside is them, so a box can't be re-addressed or passed
+  off as someone else's.
+- **Safety code:** 12 digits from `SHA-512("slackr dm code" | lo | hi)`, shown under "Check" on both screens. Keys
+  reach you through the host's member list, so a dishonest host could hand out its own keys and read along; if
+  both screens show the same code, it didn't.
+- DMs are kept in memory on the two devices only, and end with the party. Pictures can't be sent privately yet.
+
 ## What isn't done yet
 
 - Chat goes through the host, which stamps each message with who sent it, so members can't pretend to be each
-  other. But the host itself is trusted: messages aren't signed per sender yet, and there are no private messages
-  yet (they'll be end-to-end encrypted). Chat lives only in the host's memory and ends with the party.
+  other. But the host itself is trusted for group chat: messages aren't signed per sender yet. Group chat lives in
+  the host's memory, and is saved with the room on the host's phone when it ends (to reopen it later).
+- A node id is whatever its device says it is. That's harmless for private messages (a box only opens with the
+  right key) but means a member could, for now, rejoin under someone else's id.
+- Moderation is enforced by the host: it drops what a muted person sends, turns a member's playlist change
+  into a suggestion in moderated mode and refuses banned node ids. A ban follows the identity, and identities are
+  free to make, so "Approve new joiners" is the stronger door. Moderator lists aren't signed yet (that comes with
+  the mesh, where more than one phone relays).
 - The nearby list shows a party's name, its host's name and how many people are there to anyone on the network.
 - No analytics or crash reports are sent anywhere, ever.
 
 ## Test vectors
 
 Made by tweetnacl-js and `link.js` (`gjs tools/webtest/vectors.js`), and checked by the Kotlin tests in
-`core/src/test/…/LinkTest.kt`, so phones and browsers agree byte for byte.
+`core/src/test/…/LinkTest.kt` and `DmTest.kt`, so phones and browsers agree byte for byte.
 
 | What | Input | Output (hex) |
 |---|---|---|
@@ -78,6 +103,8 @@ Made by tweetnacl-js and `link.js` (`gjs tools/webtest/vectors.js`), and checked
 | HMAC-SHA-512 | key "key", "slackr" | `8cdb5d164256ee9da47e4f2b014bd444…` |
 | HKDF-SHA-512 | ikm 32 × `07`, salt 32 × `09`, info "info", 64 bytes | `e631c19071095d059c567382575a942a…` |
 | media token | K = 32 × `2a` | `-k1XFX94dH7D4ZpI1GHNhw` |
+| DM key | the two X25519 pairs above | `5cdc7075c94fc89383a535b715243c509789919295a4c1406d96b643eabc8baf` |
+| DM safety code | the same two public keys | `0068 6945 3365` |
 
 The whole handshake with K = 32 × `2a`, I's secret `01 … 20`, R's secret `65 … 84`, then R sending "hi from R":
 

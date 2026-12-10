@@ -33,6 +33,8 @@ data class ChatMsg(
     /** Emoji → node ids that reacted with it. */
     val reactions: Map<String, List<String>> = emptyMap(),
     val deleted: Boolean = false,
+    /** A note from the party itself ("Ana muted Ben for 5 minutes"), shown as a quiet line. */
+    val system: Boolean = false,
 ) : Msg
 
 /** Host → a joiner: the recent messages, oldest first. */
@@ -118,6 +120,15 @@ class ChatRoom(
         messages[stamped.msgId] = stamped
         while (messages.size > Chat.HISTORY) messages.remove(messages.keys.first())
         return stamped
+    }
+
+    /** A quiet line from the party itself, such as a moderation note. */
+    @Synchronized fun note(text: String): ChatMsg {
+        val m = ChatMsg(msgId = "sys-" + java.util.UUID.randomUUID().toString().take(12), text = text.take(Chat.MAX_TEXT),
+            sentAtMs = nowMs(), seq = ++seq, system = true)
+        messages[m.msgId] = m
+        while (messages.size > Chat.HISTORY) messages.remove(messages.keys.first())
+        return m
     }
 
     /** Toggles [nodeId]'s [emoji] on a message; returns the updated message. */

@@ -53,15 +53,18 @@
       <nav class="tabs" role="tablist">
         <button class="tab active t-blue" data-tab="chat" role="tab" aria-label="Chat"><span class="ti" data-icon="chat"></span><span id="unread" class="badge hidden"></span></button>
         <button class="tab t-yellow" data-tab="next" role="tab" aria-label="Up next"><span class="ti" data-icon="queue"></span></button>
-        <button class="tab t-green" data-tab="people" role="tab" aria-label="People"><span class="ti" data-icon="people"></span></button>
+        <button class="tab t-green" data-tab="people" role="tab" aria-label="People"><span class="ti" data-icon="people"></span><span id="dm-unread" class="badge hidden"></span></button>
       </nav>
       <div id="tab-chat" class="chat">
+        <div id="pinned" class="pinned hidden"></div>
         <div id="chat-list" class="chat-list"></div>
         <div id="typing" class="typing"></div>
         <div id="reply-bar" class="reply-bar hidden"><div><b id="reply-who"></b><span id="reply-text"></span></div>
           <button type="button" id="reply-x" class="icon-btn" aria-label="Cancel reply">✕</button></div>
         <div id="pic-status" class="pic-status hidden"></div>
         <div id="burst-bar" class="burst-bar hidden"></div>
+        <div id="mute-note" class="mute-note hidden"></div>
+        <div id="slow-note" class="slow-note hidden"></div>
         <form id="composer" class="composer" autocomplete="off">
           <button type="button" id="burst-btn" class="icon-btn" aria-label="Live reactions">😊</button>
           <div class="input-wrap">
@@ -103,6 +106,17 @@
 </dialog>
 
 <div id="lightbox" class="lightbox hidden"><img alt=""></div>
+<div id="dm" class="dm hidden" role="dialog" aria-label="Private messages">
+  <div class="dm-head">
+    <div class="dm-who"><div id="dm-name"></div><div class="dm-note">🔒 Only the two of you can read these</div></div>
+    <button id="dm-check" class="text-btn">Check</button>
+    <button id="dm-close" class="text-btn" aria-label="Close">✕</button>
+  </div>
+  <div id="dm-code" class="dm-code hidden"></div>
+  <div id="dm-list" class="dm-list"></div>
+  <div id="dm-problem" class="dm-problem"></div>
+  <form id="dm-form" class="dm-form"><input id="dm-input" autocomplete="off" maxlength="2000" placeholder="Private message"><button class="send" aria-label="Send">➤</button></form>
+</div>
 
 <div id="a2hs" class="hint hidden">
   <span>Tip: tap <b>Share</b>, then <b>Add to Home Screen</b>, for a full-screen app.</span>

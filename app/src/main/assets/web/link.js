@@ -81,6 +81,37 @@ const SlackrLink = (() => {
     return link;
   }
 
-  return { initiate, mediaToken, meshKeyBytes, hmac, hkdf, nonce, b64, unb64, WRONG_PARTY };
+  // Private messages, sealed end to end (core/Dm.kt, docs/SECURITY.md "Private messages").
+  const sortKeys = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? [a, b] : [b, a]; return [a, b]; };
+  const dm = {
+    /** This browser's DM key pair from a stored 32-byte secret. */
+    keyPair: (secret) => nacl.box.keyPair.fromSecretKey(secret),
+    key(mine, theirs) {
+      const [lo, hi] = sortKeys(mine.publicKey, theirs);
+      return hkdf(nacl.scalarMult(mine.secretKey, theirs), enc.encode('slackr dm'), cat(lo, hi), 32);
+    },
+    /** Returns {nonce, box} (base64) for a DmBody object. */
+    seal(body, mine, theirs, n = nacl.randomBytes(24)) {
+      return { nonce: b64(n), box: b64(nacl.secretbox(enc.encode(JSON.stringify(body)), n, dm.key(mine, theirs))) };
+    },
+    /** The DmBody inside a dm message, or null. */
+    open(msg, mine, theirs) {
+      const n = unb64(msg.nonce), box = unb64(msg.box);
+      if (!n || !box || n.length !== 24) return null;
+      const plain = nacl.secretbox.open(box, n, dm.key(mine, theirs));
+      if (!plain) return null;
+      try { return JSON.parse(dec.decode(plain)); } catch (e) { return null; }
+    },
+    /** 12 digits in three groups, the same on both screens. */
+    safetyCode(a, b) {
+      const [lo, hi] = sortKeys(a, b);
+      const h = nacl.hash(cat(enc.encode('slackr dm code'), lo, hi));
+      let n = 0n; for (let i = 0; i < 6; i++) n = (n << 8n) | BigInt(h[i]);
+      const s = (n % 1000000000000n).toString().padStart(12, '0');
+      return `${s.slice(0, 4)} ${s.slice(4, 8)} ${s.slice(8)}`;
+    },
+  };
+
+  return { initiate, mediaToken, meshKeyBytes, hmac, hkdf, nonce, b64, unb64, WRONG_PARTY, dm };
 })();
 if (typeof module !== 'undefined') module.exports = SlackrLink;

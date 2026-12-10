@@ -25,6 +25,8 @@ import io.github.amruthwo.slackr.core.party.Party
 object ChatNotifier {
     private const val CHANNEL = "chat"
     private const val ID = 2
+    private const val DM_CHANNEL = "dm"
+    private const val DM_ID_BASE = 1_000
     @Volatile private var foreground = false
     private var lastSeq = 0L
     private var joinedAt = 0L
@@ -34,7 +36,7 @@ object ChatNotifier {
         foreground = on
         if (on) {
             synchronized(unseen) { unseen.clear() }
-            NotificationManagerCompat.from(context).cancel(ID)
+            NotificationManagerCompat.from(context).let { nm -> nm.cancel(ID); synchronized(dmPosted) { dmPosted.forEach(nm::cancel); dmPosted.clear() } }
         }
     }
 
@@ -44,7 +46,7 @@ object ChatNotifier {
         // The history that arrives just after joining isn't news.
         if (System.currentTimeMillis() - joinedAt < 3_000 && lastSeq == 0L) { lastSeq = newest; return }
         val me = party.me.value
-        val fresh = messages.filter { it.seq > lastSeq && !it.deleted && it.author != me.nodeId }
+        val fresh = messages.filter { it.seq > lastSeq && !it.deleted && !it.system && it.author != me.nodeId }
         lastSeq = maxOf(lastSeq, newest)
         if (fresh.isEmpty() || foreground) return
         val mention = fresh.any { Chat.mentions(it.text, me.name) }
@@ -52,8 +54,37 @@ object ChatNotifier {
         post(context, party, list, alert = mention || list.size == fresh.size)
     }
 
+    private val dmSeen = HashSet<String>()
+    private val dmPosted = HashSet<Int>()
+
+    /** Private messages: one notification per person, and each new one makes a sound. */
+    fun onDms(context: Context, party: Party, dms: List<io.github.amruthwo.slackr.core.DmMsg>) {
+        val fresh = dms.filter { !it.mine && dmSeen.add(it.msgId) }
+        if (fresh.isEmpty() || foreground) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(DM_CHANNEL, "Private messages", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Private messages in a watch party while Slackr is in the background"
+        })
+        val me = Person.Builder().setName("You").setKey(party.me.value.nodeId).build()
+        fresh.map { it.peer }.distinct().forEach { peer ->
+            val name = party.roster.value.firstOrNull { it.profile.nodeId == peer }?.profile?.name ?: "Someone"
+            val who = Person.Builder().setName(name).setKey(peer).build()
+            val style = NotificationCompat.MessagingStyle(me).setConversationTitle("🔒 $name")
+            dms.filter { it.peer == peer }.takeLast(6).forEach { m -> style.addMessage(m.text, m.atMs, if (m.mine) me else who) }
+            val open = PendingIntent.getActivity(context, 4, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE)
+            val id = DM_ID_BASE + (peer.hashCode() and 0xfff)
+            synchronized(dmPosted) { dmPosted += id }
+            nm.notify(id, NotificationCompat.Builder(context, DM_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification).setStyle(style).setContentIntent(open).setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE).build())
+        }
+    }
+
     /** A new party: start counting from what's already there. */
     fun reset() {
+        synchronized(dmSeen) { dmSeen.clear() }
         lastSeq = 0L
         joinedAt = System.currentTimeMillis()
         synchronized(unseen) { unseen.clear() }

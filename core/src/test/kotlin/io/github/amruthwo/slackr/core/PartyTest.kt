@@ -55,6 +55,94 @@ class PartyTest {
     private val toStop = mutableListOf<() -> Unit>()
     @AfterTest fun cleanup() = toStop.forEach { it() }
 
+    @Test fun moderatedParty() {
+        val hostPorts = NodePorts(freePort(), freePort())
+        val mesh = Mesh.create("Mod party", "host", 0)
+        val host = PartyHost(FakePlatform(0), profile("Synergy Llama"), mesh, hostPorts, announce = false)
+        host.start(); toStop += host::stop
+        fun join(p: Profile) = PartyClient(FakePlatform(0), p, "127.0.0.1", hostPorts, NodePorts(freePort(), freePort()), mesh.meshId, mesh.meshKey)
+            .also { it.start(); toStop += it::stop }
+        val annP = profile("Ann"); val bobP = profile("Bob")
+        val ann = join(annP); val bob = join(bobP)
+        waitFor("roster") { ann.roster.value.size == 3 && bob.roster.value.size == 3 }
+        assertEquals(Role.OWNER, ann.roster.value.first { it.isHost }.profile.role)
+
+        // Moderated: Ann's video becomes a suggestion; the host approves it.
+        host.moderate(ModCmd(ModAction.SET_MODE, mode = PartyMode.MODERATED))
+        waitFor("mode reaches Ann") { ann.mod.value.mode == PartyMode.MODERATED }
+        ann.contribute(Item("v1", "hash-a", "Ann's clip", 60_000, 1_000, contributor = Contributor(annP.nodeId, "Ann")))
+        waitFor("suggestion") { host.mod.value.suggestions.size == 1 && ann.mod.value.suggestions.size == 1 }
+        assertTrue(host.playlist.value.items.isEmpty())
+        ann.moderate(ModCmd(ModAction.APPROVE, itemId = "v1")) // not hers to approve
+        Thread.sleep(200)
+        assertTrue(host.playlist.value.items.isEmpty())
+        host.moderate(ModCmd(ModAction.APPROVE, itemId = "v1"))
+        waitFor("approved") { ann.playlist.value.items.any { it.itemId == "v1" } && host.mod.value.suggestions.isEmpty() }
+        assertEquals(annP.nodeId, host.playlist.value.items.single().contributor?.nodeId)
+
+        // Muted: Ann's messages are dropped by the host; everyone sees the note.
+        host.moderate(ModCmd(ModAction.MUTE, annP.nodeId, seconds = 60))
+        waitFor("mute reaches Ann") { ann.mod.value.muteOf(annP.nodeId, 0) != null }
+        ann.sendChat("can you hear me")
+        bob.sendChat("hi all")
+        waitFor("bob's message") { host.chat.value.any { it.text == "hi all" } }
+        Thread.sleep(200)
+        assertTrue(host.chat.value.none { it.text == "can you hear me" })
+        assertTrue(bob.chat.value.any { it.system && it.text.contains("muted Ann") })
+
+        // Kick: Bob is told and dropped. Ban: Ann can't come back.
+        host.moderate(ModCmd(ModAction.KICK, bobP.nodeId))
+        waitFor("bob removed") { bob.status.value == LinkStatus.REFUSED }
+        host.moderate(ModCmd(ModAction.BAN, annP.nodeId))
+        waitFor("ann banned") { ann.status.value == LinkStatus.REFUSED }
+        val annAgain = join(annP)
+        waitFor("ban holds") { annAgain.status.value == LinkStatus.REFUSED }
+        assertEquals("You can't join this party.", annAgain.problem.value)
+
+        // Approve new joiners: Carl waits in the lobby until the host lets him in.
+        host.moderate(ModCmd(ModAction.SET_APPROVE_JOINERS, flag = true))
+        val carl = join(profile("Carl"))
+        waitFor("carl waits") { carl.status.value == LinkStatus.WAITING && host.lobby.value.size == 1 }
+        host.answer(host.lobby.value.single().id, true)
+        waitFor("carl in") { carl.status.value == LinkStatus.CONNECTED && host.roster.value.any { it.profile.name == "Carl" } }
+    }
+
+    @Test fun privateMessages() {
+        val hostPorts = NodePorts(freePort(), freePort())
+        val mesh = Mesh.create("DM party", "host", 0)
+        fun withKey(name: String): Pair<Profile, io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair> {
+            val k = io.github.amruthwo.slackr.core.crypto.Nacl.x25519KeyPair()
+            return profile(name).copy(dmKey = DmBox.encodeKey(k.public)) to k
+        }
+        val (hp, hk) = withKey("Synergy Llama")
+        val host = PartyHost(FakePlatform(0), hp, mesh, hostPorts, announce = false, dmKeys = hk)
+        host.start(); toStop += host::stop
+        fun join(p: Pair<Profile, io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair>) =
+            PartyClient(FakePlatform(0), p.first, "127.0.0.1", hostPorts, NodePorts(freePort(), freePort()), mesh.meshId, mesh.meshKey, dmKeys = p.second)
+                .also { it.start(); toStop += it::stop }
+        val ap = withKey("Alice"); val bp = withKey("Bob")
+        val alice = join(ap)
+        var bob = join(bp)
+        waitFor("roster") { alice.roster.value.size == 3 && bob.roster.value.size == 3 }
+
+        val bobId = bp.first.nodeId; val aliceId = ap.first.nodeId
+        assertTrue(alice.sendDm(bobId, "popcorn?"))
+        waitFor("bob gets it") { bob.dms.value.any { !it.mine && it.text == "popcorn?" && it.peer == aliceId } }
+        assertTrue(host.dms.value.isEmpty()) // the host passed it on but has nothing it could read
+        assertEquals(alice.dmSafetyCode(bobId), bob.dmSafetyCode(aliceId))
+
+        assertTrue(bob.sendDm(host.me.value.nodeId, "to the host"))
+        waitFor("host gets one for it") { host.dms.value.any { it.text == "to the host" } }
+
+        // Bob steps away; Alice's message waits at the host and arrives when he's back.
+        bob.stop()
+        waitFor("bob gone") { alice.roster.value.size == 2 }
+        assertTrue(alice.sendDm(bobId, "it's starting"))
+        Thread.sleep(200)
+        bob = join(bp)
+        waitFor("delivered later") { bob.dms.value.any { it.text == "it's starting" } }
+    }
+
     @Test fun askToJoin() {
         val hostPorts = NodePorts(freePort(), freePort())
         val mesh = Mesh.create("Lobby party", "host", 0)

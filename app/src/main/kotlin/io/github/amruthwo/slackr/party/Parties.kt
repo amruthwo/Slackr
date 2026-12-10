@@ -73,7 +73,8 @@ object Parties {
         saveMesh(mesh)
         if (wifi != null) Hotspot.start(context, wifi)
         val saved = reopen?.let { Rooms.load(context, it.meshId) }?.copy(mesh = mesh)
-        val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() }, restore = saved)
+        val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() }, restore = saved,
+            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys)
         host.start()
         hostSaver = scope.launch(Dispatchers.IO) {
             // Keep the room saved as it goes, so it can be reopened even if the phone dies.
@@ -120,7 +121,8 @@ object Parties {
                 old?.ownerNodeId ?: "", wifi, host = invite.host ?: old?.host, lastUsed = System.currentTimeMillis()))
         }
         val client = PartyClient(AndroidPlatform(context), Me.profile.value, host, meshId = invite.meshId.ifBlank { null }, meshKey = invite.meshKey,
-            onWifi = { /* Phase 2: the invite already carried it, and Android remembers the suggestion. */ })
+            onWifi = { /* Phase 2: the invite already carried it, and Android remembers the suggestion. */ },
+            dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys)
         client.start()
         begin(context, client)
     }
@@ -136,6 +138,7 @@ object Parties {
         jobs = listOf(
             scope.launch { Me.profile.drop(1).collect { p.updateProfile(it) } },
             scope.launch { p.chat.collect { ChatNotifier.onChat(app, p, it) } },
+            scope.launch { p.dms.collect { ChatNotifier.onDms(app, p, it) } },
             scope.launch {
                 p.mesh.collect { info ->
                     val m = info?.let { i -> savedMeshes().firstOrNull { it.meshId == i.meshId } } ?: return@collect

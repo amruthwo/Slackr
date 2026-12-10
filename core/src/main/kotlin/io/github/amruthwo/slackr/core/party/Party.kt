@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.core.party
 
+import io.github.amruthwo.slackr.core.DmMsg
 import io.github.amruthwo.slackr.core.Cmd
 import io.github.amruthwo.slackr.core.Item
 import io.github.amruthwo.slackr.core.Member
@@ -39,7 +40,7 @@ interface Platform {
 /** Ports a node listens on. Tests run several nodes on one machine, so they can differ from the defaults. */
 data class NodePorts(val peer: Int = Ports.PEER, val http: Int = Ports.HTTP)
 
-enum class LinkStatus { CONNECTING, CONNECTED, RECONNECTING, REFUSED, STOPPED }
+enum class LinkStatus { CONNECTING, CONNECTED, RECONNECTING, REFUSED, STOPPED, /** In the lobby until a moderator lets us in. */ WAITING }
 
 data class ClockInfo(val ready: Boolean, val offsetNs: Long, val bestRttNs: Long, val samples: Int)
 
@@ -90,6 +91,20 @@ interface Party {
     fun imageUrl(hash: String): String
     /** Uploads a picture or GIF to the host (blocking: call off the main thread). Null if it was refused. */
     fun uploadImage(bytes: ByteArray): ChatImage?
+
+    // ------------------------------------------------------------------ moderation
+
+    /** The party's mode, moderators, mutes, suggestions and so on (from the host). */
+    val mod: StateFlow<io.github.amruthwo.slackr.core.ModState>
+    /** A moderation request; the host checks it's allowed. */
+    fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd)
+
+    /** Private messages to and from this device, oldest first. */
+    val dms: StateFlow<List<DmMsg>>
+    /** Sends a private message, sealed so only [to] can read it. False if one of you can't get them (an older app). */
+    fun sendDm(to: String, text: String, replyTo: String? = null): Boolean
+    /** The safety code for a DM conversation with [nodeId], to compare on both screens; null if there's no key. */
+    fun dmSafetyCode(nodeId: String): String?
 
     /** Sends [text] to the room. `@1:23` in it points at that moment of what's playing. */
     fun sendChat(text: String, replyTo: String? = null, image: ChatImage? = null) {

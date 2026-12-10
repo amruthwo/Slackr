@@ -51,4 +51,10 @@ ws.onmessage({ data: globalThis.pending2 });
 if (got !== 'hi from R') throw new Error('got ' + got);
 out.HANDSHAKE = frames.join('\n');
 out.MEDIA_TOKEN = L.mediaToken(keyStr);
+// Private messages: a (sender) to b, with a fixed nonce, opened by the Kotlin side.
+out.DM_KEY = hex(L.dm.key(a, b.publicKey));
+const sealed = L.dm.seal({ text: 'popcorn? 🍿', to: 'bob' }, a, b.publicKey, seq(24, (i) => 200 - i));
+out.DM_NONCE = sealed.nonce;
+out.DM_BOX = sealed.box;
+out.DM_CODE = L.dm.safetyCode(a.publicKey, b.publicKey);
 print(JSON.stringify(out, null, 1));

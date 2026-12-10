@@ -25,6 +25,7 @@ object Me {
             emoji = Prefs.profileEmoji ?: fallback.emoji,
             color = Prefs.profileColor ?: ProfileColor.entries[(id.hashCode() and 0x7fffffff) % 4],
             photoHash = hash,
+            dmKey = io.github.amruthwo.slackr.core.DmBox.encodeKey(Identity.dmKeys.public),
         )
     }
 

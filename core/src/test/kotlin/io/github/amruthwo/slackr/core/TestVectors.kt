@@ -13,4 +13,8 @@ object TestVectors {
     const val HKDF = "e631c19071095d059c567382575a942a4f6e88255ba916fe69292877a023d8bef38567fc8bbf45a5bf030f914e27e7bdd7c1877df1b8bf8dabcc838a5ba4f556"
     const val HANDSHAKE = "{\"t\":\"hs\",\"v\":1,\"e\":\"B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=\",\"p\":null}\n{\"t\":\"hs\",\"v\":1,\"e\":\"VxR2nRFr92Q2rnS8eT0sMK0ZA8WaxSc4BcfiaYtBDDY=\",\"p\":\"+BfehU/Y5245Q46aVK1AZjaHBbkx5dtV88DyyL1W4lloEeLvbbB42AYAN6HJHlFXeCygSPX+S7xp+oFxk1yhNg==\"}\n{\"t\":\"hs\",\"v\":1,\"e\":null,\"p\":\"e0p3Un6T0S94lksCikkxbABb6kd1/t4UxJgrj+xjglTQoscm1+a2LMorUXByyj359j2taKq22UesGO/QXpFwcQ==\"}\nGRdq9vCWnWhh4AMjK8Z7PMMgRjzF4zX0aQ=="
     const val MEDIA_TOKEN = "-k1XFX94dH7D4ZpI1GHNhw"
+    const val DM_KEY = "5cdc7075c94fc89383a535b715243c509789919295a4c1406d96b643eabc8baf"
+    const val DM_NONCE = "yMfGxcTDwsHAv769vLu6ubi3trW0s7Kx"
+    const val DM_BOX = "BknIFhIhTQc3hZLpt6EcV6iGqPT6I59/TWqM13NSV6u3cVqnI5F4YTR4t/Nz8VlAUFGm"
+    const val DM_CODE = "0068 6945 3365"
 }

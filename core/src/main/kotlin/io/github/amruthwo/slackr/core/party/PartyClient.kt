@@ -66,6 +66,8 @@ class PartyClient(
      * open sockets on that network.
      */
     private val connect: (InetSocketAddress, Int) -> Socket = { addr, timeout -> Socket().also { it.connect(addr, timeout) } },
+    /** This device's key pair for private messages (none: it can't send or get them). */
+    private val dmKeys: io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair? = null,
 ) : Party {
     override val isHost = false
     override val hostAddress: String = host
@@ -91,6 +93,28 @@ class PartyClient(
     override val chat: StateFlow<List<ChatMsg>> = _chat
     private val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
     override val typing: StateFlow<Map<String, Long>> = _typing
+
+    private val _mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState())
+    override val mod: StateFlow<io.github.amruthwo.slackr.core.ModState> = _mod
+    override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) = send(cmd)
+
+    /** Every DM key seen in this party, so a message still opens after its sender has left. */
+    private val dmKeyBook = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private val inbox by lazy { io.github.amruthwo.slackr.core.DmInbox(_me.value.nodeId, dmKeys) { dmKeyBook[it] } }
+    private val _dms = MutableStateFlow<List<io.github.amruthwo.slackr.core.DmMsg>>(emptyList())
+    override val dms: StateFlow<List<io.github.amruthwo.slackr.core.DmMsg>> = _dms
+
+    override fun sendDm(to: String, text: String, replyTo: String?): Boolean {
+        val dm = inbox.send(to, text, replyTo, System.currentTimeMillis()) ?: return false
+        send(dm)
+        _dms.value = inbox.all()
+        return true
+    }
+
+    override fun dmSafetyCode(nodeId: String): String? {
+        val mine = dmKeys?.public ?: return null
+        return io.github.amruthwo.slackr.core.DmBox.safetyCode(mine, dmKeyBook[nodeId] ?: return null)
+    }
     private val _bursts = MutableSharedFlow<Burst>(extraBufferCapacity = 64)
     override val bursts: SharedFlow<Burst> = _bursts
     /** How many times the link has been made (1 = never dropped). */
@@ -275,7 +299,11 @@ class PartyClient(
                 is ChatMsg -> _chat.value = mirror.apply(msg)
                 is Typing -> if (msg.nodeId.isNotEmpty()) _typing.value = _typing.value + (msg.nodeId to System.currentTimeMillis())
                 is Burst -> _bursts.tryEmit(msg)
+                is io.github.amruthwo.slackr.core.Dm -> inbox.receive(msg)?.let { _dms.value = inbox.all() }
+                is io.github.amruthwo.slackr.core.ModState -> if (msg.version >= _mod.value.version || msg.owner != _mod.value.owner) _mod.value = msg
+                is io.github.amruthwo.slackr.core.Held -> _status.value = LinkStatus.WAITING
                 is Roster -> {
+                    msg.members.forEach { m -> io.github.amruthwo.slackr.core.DmBox.decodeKey(m.profile.dmKey)?.let { dmKeyBook[m.profile.nodeId] = it } }
                     _roster.value = msg.members
                     // The host may have added a suffix to our name to tell us apart.
                     msg.members.firstOrNull { it.profile.nodeId == _me.value.nodeId }?.let { m ->

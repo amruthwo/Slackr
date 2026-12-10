@@ -147,7 +147,9 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     val problem by party.problem.collectAsState()
     val roster by party.roster.collectAsState()
     var inviting by rememberSaveable { mutableStateOf(false) }
+    var rules by rememberSaveable { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+    val perms = rememberPerms(party)
     val config = LocalConfiguration.current
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Landscape on a phone is full-screen video; a tablet keeps the side panel. Either can switch with the button.
@@ -169,8 +171,12 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     }
 
     fun leave() { Parties.leave(context); onLeft() }
+    val pip by io.github.amruthwo.slackr.party.Pip.active.collectAsState()
 
-    if (full) {
+    if (pip) {
+        // Picture-in-picture: just the video (and the live reactions), no controls.
+        Box(Modifier.fillMaxSize().background(Color.Black)) { Stage(party, full = true, onFullScreen = null, pip = true) }
+    } else if (full) {
         ImmersiveMode()
         androidx.activity.compose.BackHandler { exitFull() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -186,7 +192,8 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 if (landscape) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(mesh?.name ?: "Watch party", style = MaterialTheme.typography.titleMedium, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text(if (status == LinkStatus.CONNECTED) "  · ${roster.size} here" else "  · ${status.name.lowercase()}",
+                    Text(if (status == LinkStatus.CONNECTED) "  · ${roster.size} here" + (if (perms.mode == io.github.amruthwo.slackr.core.PartyMode.MODERATED) " · moderated" else "")
+                        else "  · ${status.name.lowercase()}",
                         style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         color = if (status == LinkStatus.CONNECTED) LocalSemantic.current.live else MaterialTheme.colorScheme.onSurfaceVariant)
                 } else Column {
@@ -194,11 +201,12 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                     val who = "${roster.size} ${if (roster.size == 1) "person" else "people"}"
                     Text(
                         when (status) {
-                            LinkStatus.CONNECTED -> "Live · $who"
+                            LinkStatus.CONNECTED -> "Live · $who" + if (perms.mode == io.github.amruthwo.slackr.core.PartyMode.MODERATED) " · moderated" else ""
                             LinkStatus.CONNECTING -> "Joining…"
                             LinkStatus.RECONNECTING -> "Lost the host. Trying again…"
                             LinkStatus.REFUSED -> "Couldn't join"
                             LinkStatus.STOPPED -> "Ended"
+                            LinkStatus.WAITING -> "Waiting for the host to let you in…"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (status == LinkStatus.CONNECTED) LocalSemantic.current.live else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -206,6 +214,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 }
             },
             actions = {
+                if (perms.isMod) IconButton(onClick = { rules = true }) { Icon(Glyphs.Shield, "Party rules") }
                 IconButton(onClick = { inviting = true }) { Icon(Glyphs.Qr, "Invite people") }
                 IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 IconButton(onClick = { if (party.isHost && roster.size > 1) confirmLeave = true else leave() }) {
@@ -277,6 +286,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
         }
     }
 
+    if (rules) RulesSheet(party, perms, onClose = { rules = false })
     if (inviting) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(onDismissRequest = { inviting = false }, sheetState = sheet) { InviteSheet() }
@@ -295,17 +305,18 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
 // ------------------------------------------------------------------ video and controls
 
 @Composable
-private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?) {
+private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip: Boolean = false) {
     val player = Parties.player
     val state by party.state.collectAsState()
     val playlist by party.playlist.collectAsState()
     val status by party.status.collectAsState()
     val size by (player?.videoSize ?: remember { kotlinx.coroutines.flow.MutableStateFlow(androidx.media3.common.VideoSize.UNKNOWN) }).collectAsState()
     var controls by remember { mutableStateOf(true) }
+    val perms = rememberPerms(party)
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val showStats by Prefs.showStats.collectAsState()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    (party as? io.github.amruthwo.slackr.core.party.PartyHost)?.let { LobbyPrompt(it) }
+    if (!pip) (party as? io.github.amruthwo.slackr.core.party.PartyHost)?.let { LobbyPrompt(it) }
 
     // After a big jump in a long video, a marker on the progress bar takes everyone back (for a minute).
     val jump = remember { io.github.amruthwo.slackr.core.JumpBack() }
@@ -363,20 +374,24 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?) {
         }
         val msg = when {
             status != LinkStatus.CONNECTED -> null
-            state.itemId == null && playlist.items.isEmpty() -> "Nothing queued yet. Tap Add videos below."
+            state.itemId == null && playlist.items.isEmpty() -> "Nothing queued yet. Add videos from the Library."
             state.itemId == null -> "Nothing playing. Pick something from Up next."
             else -> null
         }
-        if (status == LinkStatus.CONNECTING || status == LinkStatus.RECONNECTING || state.waiting) {
+        if (status == LinkStatus.CONNECTING || status == LinkStatus.RECONNECTING || status == LinkStatus.WAITING || state.waiting) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 LoadingIndicator()
-                Text(if (state.waiting) "Getting everyone ready…" else "Connecting…", color = Color.White)
+                Text(when {
+                    status == LinkStatus.WAITING -> "Waiting for the host to let you in…"
+                    state.waiting -> "Getting everyone ready…"
+                    else -> "Connecting…"
+                }, color = Color.White)
             }
         }
         msg?.let { Text(it, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp)) }
 
-        AnimatedVisibility(controls && state.itemId != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
-            Controls(party, state, playlist, mark?.takeIf { it.itemId == state.itemId },
+        AnimatedVisibility(controls && state.itemId != null && !pip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            Controls(party, state, playlist, mark?.takeIf { it.itemId == state.itemId && perms.canControl }, perms,
                 onJumpBack = { m -> Parties.command(CmdAction.SEEK, positionMs = m.positionMs); jump.used(); mark = null },
                 onTouch = { lastTouch = System.currentTimeMillis() }, full = full, onFullScreen = onFullScreen)
         }
@@ -387,7 +402,7 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?) {
 
 @Composable
 private fun Controls(
-    party: Party, s: PlaybackState, playlist: PlaylistState, mark: io.github.amruthwo.slackr.core.JumpBack.Mark?,
+    party: Party, s: PlaybackState, playlist: PlaylistState, mark: io.github.amruthwo.slackr.core.JumpBack.Mark?, perms: Perms,
     onJumpBack: (io.github.amruthwo.slackr.core.JumpBack.Mark) -> Unit, onTouch: () -> Unit,
     full: Boolean = false, onFullScreen: (() -> Unit)? = null,
 ) {
@@ -400,18 +415,19 @@ private fun Controls(
         // One row along the bottom: previous, play/pause, next, then the time and the seek bar.
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.35f))
-            IconButton(onClick = { onTouch(); Parties.command(CmdAction.PREVIOUS) }, colors = white, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { onTouch(); Parties.command(CmdAction.PREVIOUS) }, colors = white, modifier = Modifier.size(36.dp), enabled = perms.canControl) {
                 Icon(Glyphs.Previous, "Previous", Modifier.size(22.dp))
             }
             FilledIconButton(
                 onClick = { onTouch(); Parties.command(if (playing) CmdAction.PAUSE else CmdAction.PLAY) },
+                enabled = perms.canControl,
                 shapes = IconButtonDefaults.shapes(),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
                 modifier = Modifier.size(40.dp),
             ) { Icon(if (playing) Glyphs.Pause else Glyphs.Play, if (playing) "Pause" else "Play", Modifier.size(24.dp)) }
             IconButton(
                 onClick = { onTouch(); Parties.command(CmdAction.NEXT) }, colors = white, modifier = Modifier.size(36.dp),
-                enabled = playlist.currentIndex < playlist.items.size - 1 || playlist.loop,
+                enabled = perms.canControl && (playlist.currentIndex < playlist.items.size - 1 || playlist.loop),
             ) { Icon(Glyphs.Next, "Next", Modifier.size(22.dp)) }
             val shown = dragging?.let { (it * s.durationMs).toLong() } ?: pos
             Text(fmt(shown), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
@@ -419,6 +435,7 @@ private fun Controls(
                 Slider(
                     value = dragging ?: if (s.durationMs > 0) (pos.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f,
                     onValueChange = { dragging = it; onTouch() },
+                    enabled = perms.canControl,
                     onValueChangeFinished = { dragging?.let { Parties.command(CmdAction.SEEK, positionMs = (it * s.durationMs).toLong()) }; dragging = null },
                     colors = SliderDefaults.colors(thumbColor = BrandColors.Blue, activeTrackColor = BrandColors.Blue, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth(),
@@ -435,8 +452,8 @@ private fun Controls(
                     ) { Icon(Glyphs.JumpBack, null, Modifier.padding(3.dp)) }
                 }
             }
-            Text(fmt(s.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = if (party.isHost) 0.dp else 8.dp))
-            if (party.isHost) {
+            Text(fmt(s.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = if (perms.isMod) 0.dp else 8.dp))
+            if (perms.isMod) {
                 // Group bookmark: a moment to come back to (after lunch, next time).
                 var naming by remember { mutableStateOf<Long?>(null) }
                 IconButton(onClick = { onTouch(); naming = pos }, colors = white, modifier = Modifier.size(36.dp)) {
@@ -529,6 +546,9 @@ private fun Panel(party: Party, modifier: Modifier) {
     if (seen < 0 || tab == 0) seen = newest // what's there on arrival, and anything read on the tab, isn't unread
     val unread = chat.count { it.seq > seen && it.author != me.nodeId && !it.deleted }
     val adder = rememberQueueAdder()
+    val dms by party.dms.collectAsState()
+    var talkingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val unreadDm = unreadDms(dms)
     Column(modifier.imePadding()) {
         // Icon tabs, each in its own brand color (and the underline in the selected one's).
         val tabs = listOf(Triple(Glyphs.Chat, "Chat", BrandColors.Blue), Triple(Glyphs.Queue, "Up next", BrandColors.Yellow),
@@ -543,8 +563,9 @@ private fun Panel(party: Party, modifier: Modifier) {
             tabs.forEachIndexed { i, (icon, label, color) ->
                 Tab(i == tab, onClick = { tab = i }, modifier = Modifier.height(48.dp)) {
                     androidx.compose.material3.BadgedBox(badge = {
-                        if (i == 0 && unread > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) {
-                            Text(if (unread > 99) "99+" else "$unread")
+                        val n = when (i) { 0 -> unread; 3 -> unreadDm; else -> 0 }
+                        if (n > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) {
+                            Text(if (n > 99) "99+" else "$n")
                         }
                     }) {
                         Icon(icon, label, tint = if (i == tab) color else color.copy(alpha = 0.55f), modifier = Modifier.size(26.dp))
@@ -554,30 +575,24 @@ private fun Panel(party: Party, modifier: Modifier) {
         }
         when (tab) {
             0 -> ChatTab(party, Modifier.weight(1f))
-            1 -> UpNext(party, adder)
-            2 -> LibraryTab(adder)
-            else -> People(party)
+            1 -> UpNext(party, adder, onLibrary = { tab = 2 })
+            2 -> LibraryTab(adder, suggest = !rememberPerms(party).addsDirectly)
+            else -> People(party, onMessage = { talkingTo = it })
         }
+        talkingTo?.let { DmSheet(party, it, onClose = { talkingTo = null }) }
         QueueAdderDialogs(adder)
     }
 }
 
 @Composable
-private fun UpNext(party: Party, adder: QueueAdder) {
+private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
+    val perms = rememberPerms(party)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playlist by party.playlist.collectAsState()
     val roster by party.roster.collectAsState()
     val me by party.me.collectAsState()
     val jobs by Converter.jobs.collectAsState()
-    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { adder.take(it) }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) scope.launch {
-            runCatching { context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            adder.take(withContext(Dispatchers.IO) { videosIn(context, tree) })
-        }
-    }
-
     // Dragging by a row's handle reorders a local copy; the move goes to the sequencer when the finger lifts.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var dragId by remember { mutableStateOf<String?>(null) }
@@ -627,23 +642,25 @@ private fun UpNext(party: Party, adder: QueueAdder) {
 
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { pickFiles.launch(arrayOf("video/*")) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); FitText("Add videos")
-                }
-                OutlinedButton(onClick = { pickFolder.launch(null) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
-                    Icon(Glyphs.Folder, null); Spacer(Modifier.width(6.dp)); FitText("Add a folder")
-                }
+            // Videos are added from the Library tab; this is the way there from an empty queue.
+            Button(onClick = onLibrary, enabled = perms.muted == null, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Glyphs.Library, null); Spacer(Modifier.width(6.dp)); FitText(if (perms.addsDirectly) "Add from your Library" else "Suggest from your Library")
             }
+            perms.muted?.let { Text(muteNote(it, perms.meshNs), style = MaterialTheme.typography.bodySmall, color = LocalSemantic.current.mod, modifier = Modifier.padding(top = 4.dp)) }
+            if (!perms.canControl && perms.muted == null) Text("Moderated party: moderators run the playlist. Your videos go in as suggestions.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (perms.state.suggestions.isNotEmpty() && (perms.isMod || perms.state.suggestions.any { it.item.contributor.nodeId == me.nodeId })) item {
+            Suggestions(party, perms)
         }
         if (playlist.bookmarks.isNotEmpty()) item { Bookmarks(party, playlist) }
         if (playlist.items.isNotEmpty()) item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${playlist.items.size} video${if (playlist.items.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                FilterChip(playlist.loop, onClick = { Parties.command(CmdAction.SET_LOOP, loop = !playlist.loop) }, label = { Text("Loop") })
-                FilterChip(false, onClick = { Parties.command(CmdAction.SHUFFLE_REST) }, label = { Text("Shuffle the rest") })
-                if (party.isHost) {
+                FilterChip(playlist.loop, enabled = perms.canControl, onClick = { Parties.command(CmdAction.SET_LOOP, loop = !playlist.loop) }, label = { Text("Loop") })
+                FilterChip(false, enabled = perms.canControl, onClick = { Parties.command(CmdAction.SHUFFLE_REST) }, label = { Text("Shuffle the rest") })
+                if (perms.isMod) {
                     var confirm by remember { mutableStateOf(false) }
                     IconButton(onClick = { confirm = true }, modifier = Modifier.size(40.dp)) {
                         Icon(Glyphs.Remove, "Clear the playlist", tint = LocalSemantic.current.mod)
@@ -681,7 +698,7 @@ private fun UpNext(party: Party, adder: QueueAdder) {
             }
         }
         if (playlist.items.isEmpty() && adder.reading == 0 && jobs.isEmpty()) item {
-            Text("Nothing queued yet. Anyone can add videos from their phone; they play from that phone, nothing is copied.",
+            Text("Nothing queued yet. Anyone can add videos from their Library; they play from that phone, nothing is copied.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
         items(shown, key = { it.itemId }) { item ->
@@ -692,7 +709,7 @@ private fun UpNext(party: Party, adder: QueueAdder) {
                     translationY = if (dragging) dragDy else 0f
                     shadowElevation = if (dragging) 8.dp.toPx() else 0f
                 }.then(if (dragging) Modifier else Modifier.animateItem()),
-            ) { ItemRow(party, item, i, playlist, roster, me.nodeId, handle) }
+            ) { ItemRow(party, item, i, playlist, roster, me.nodeId, handle, perms.canControl) }
         }
     }
 
@@ -770,17 +787,6 @@ private fun Progress(label: String, fraction: Float?) {
 }
 
 /** Every video directly in a picked folder (not its subfolders), by name. */
-private fun videosIn(context: Context, tree: Uri): List<Uri> {
-    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-    val out = mutableListOf<Pair<String, Uri>>()
-    context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE,
-        DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
-        while (c.moveToNext()) {
-            if (c.getString(1)?.startsWith("video/") == true) out += c.getString(2) to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
-        }
-    }
-    return out.sortedBy { it.first.lowercase() }.map { it.second }
-}
 
 internal data class CompatChoice(val convert: Boolean, val small: Boolean)
 
@@ -815,7 +821,7 @@ private fun CompatDialog(p: LocalMedia.Probed, others: Int, onChoose: (CompatCho
 }
 
 @Composable
-private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistState, roster: List<Member>, myId: String, handle: RowHandle) {
+private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistState, roster: List<Member>, myId: String, handle: RowHandle, canControl: Boolean) {
     val current = index == playlist.currentIndex
     val gone = item.itemId in playlist.unavailable
     val by = if (item.contributor.nodeId == myId) "you" else roster.firstOrNull { it.profile.nodeId == item.contributor.nodeId }?.profile?.name ?: item.contributor.name
@@ -825,7 +831,9 @@ private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistStat
     val canPlayNext = !current && !gone && index != playlist.currentIndex + 1
     androidx.compose.material3.SwipeToDismissBox(
         swipe,
-        enableDismissFromStartToEnd = canPlayNext,
+        enableDismissFromStartToEnd = canPlayNext && canControl,
+        enableDismissFromEndToStart = canControl,
+        gesturesEnabled = canControl,
         onDismiss = { dir ->
             if (dir == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) {
                 Parties.command(CmdAction.REMOVE, itemId = item.itemId)
@@ -852,11 +860,11 @@ private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistStat
             shape = RoundedCornerShape(12.dp),
             color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
             // Tap a video to play it now.
-            onClick = { if (!current && !gone) Parties.command(CmdAction.PLAY_NOW, itemId = item.itemId) },
+            onClick = { if (!current && !gone && canControl) Parties.command(CmdAction.PLAY_NOW, itemId = item.itemId) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(Modifier.padding(vertical = 6.dp).padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                if (!canControl) Spacer(Modifier.width(12.dp)) else Box(
                     Modifier.size(40.dp, 56.dp).pointerInput(item.itemId) {
                         detectDragGestures(
                             onDragStart = { handle.start(item.itemId) },
@@ -905,9 +913,11 @@ private fun Thumb(party: Party, item: Item, modifier: Modifier) {
 }
 
 @Composable
-private fun People(party: Party) {
+private fun People(party: Party, onMessage: (String) -> Unit) {
     val roster by party.roster.collectAsState()
     val me by party.me.collectAsState()
+    val dms by party.dms.collectAsState()
+    val perms = rememberPerms(party)
     val dark = LocalSemantic.current.dark
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(roster, key = { it.profile.nodeId }) { m ->
@@ -917,7 +927,9 @@ private fun People(party: Party) {
                 Avatar(p.emoji, p.color, photo, 40.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val tags = listOfNotNull("host".takeIf { m.isHost }, "you".takeIf { p.nodeId == me.nodeId }, "browser".takeIf { p.isWeb })
+                    val tags = listOfNotNull("host".takeIf { m.isHost }, "moderator".takeIf { p.role == io.github.amruthwo.slackr.core.Role.MODERATOR },
+                        "you".takeIf { p.nodeId == me.nodeId }, "browser".takeIf { p.isWeb },
+                        perms.state.muteOf(p.nodeId, perms.meshNs)?.let { "muted" })
                     if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val st = m.stats
@@ -932,6 +944,19 @@ private fun People(party: Party) {
                 }
                 if (label.isNotEmpty()) Text(label, color = color, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.background(color.copy(alpha = 0.12f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+                if (p.nodeId != me.nodeId && p.dmKey != null && me.dmKey != null) {
+                    val unread = unreadDms(dms, p.nodeId)
+                    IconButton(onClick = { onMessage(p.nodeId) }) {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            if (unread > 0) androidx.compose.material3.Badge(containerColor = BrandColors.Red, contentColor = Color.White) { Text("$unread") }
+                        }) { Icon(Glyphs.Chat, "Message ${p.name} privately", tint = BrandColors.Green) }
+                    }
+                }
+                if (perms.isMod && p.nodeId != me.nodeId && !m.isHost) Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }) { Icon(Glyphs.More, "Moderate ${p.name}") }
+                    PersonMenu(party, perms, p, menu, onDismiss = { menu = false })
+                }
             }
         }
     }
@@ -956,6 +981,7 @@ private fun BookmarkDialog(atMs: Long, onDone: (String?) -> Unit) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Bookmarks(party: Party, playlist: PlaylistState) {
+    val perms = rememberPerms(party)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Bookmarks", style = MaterialTheme.typography.labelLarge)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -965,11 +991,12 @@ private fun Bookmarks(party: Party, playlist: PlaylistState) {
                 Surface(
                     shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(
+                        enabled = perms.canControl,
                         onClick = {
                             if (party.state.value.itemId == b.itemId) Parties.command(CmdAction.SEEK, positionMs = b.positionMs)
                             else Parties.command(CmdAction.PLAY_NOW, itemId = b.itemId, positionMs = b.positionMs)
                         },
-                        onLongClick = { if (party.isHost) confirm = true },
+                        onLongClick = { if (perms.isMod) confirm = true },
                     ),
                 ) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1003,12 +1030,43 @@ private fun LobbyPrompt(host: io.github.amruthwo.slackr.core.party.PartyHost) {
         title = { Text("${g.profile.name} asks to join") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Text("Let them in if their screen shows the same two pictures:", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text(g.code, style = MaterialTheme.typography.displayMedium)
+                if (g.code.isEmpty()) Text("They have the invite. \"Approve new joiners\" is on, so they wait here until you let them in.",
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                else {
+                    Text("Let them in if their screen shows the same two pictures:", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(g.code, style = MaterialTheme.typography.displayMedium)
+                }
                 if (lobby.size > 1) Text("${lobby.size - 1} more waiting", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(onClick = { host.answer(g.id, true) }) { Text("Let in") } },
         dismissButton = { TextButton(onClick = { host.answer(g.id, false) }) { Text("Not now", color = LocalSemantic.current.mod) } },
     )
+}
+
+/** Videos waiting for a moderator (moderated mode). Moderators approve or turn them down; others see their own. */
+@Composable
+private fun Suggestions(party: Party, perms: Perms) {
+    val mine = party.me.collectAsState().value.nodeId
+    val list = perms.state.suggestions.filter { perms.isMod || it.item.contributor.nodeId == mine }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (perms.isMod) "Suggestions" else "Your suggestions, waiting for a moderator", style = MaterialTheme.typography.labelLarge)
+        list.forEach { sg ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Thumb(party, sg.item, Modifier.width(72.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(sg.item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("From ${sg.byName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (perms.isMod) {
+                    TextButton(onClick = { party.moderate(io.github.amruthwo.slackr.core.ModCmd(io.github.amruthwo.slackr.core.ModAction.REJECT, itemId = sg.item.itemId)) }) {
+                        Text("No", color = LocalSemantic.current.mod)
+                    }
+                    TextButton(onClick = { party.moderate(io.github.amruthwo.slackr.core.ModCmd(io.github.amruthwo.slackr.core.ModAction.APPROVE, itemId = sg.item.itemId)) }) {
+                        Text("Add")
+                    }
+                }
+            }
+        }
+    }
 }

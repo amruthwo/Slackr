@@ -80,3 +80,33 @@ On devices
 - [ ] Picture from the photo picker; a GIF from Gboard's GIF search; on iPhone, a pasted GIF.
 - [ ] With the app in the background, a message shows a notification; an @mention makes a sound again.
 - [ ] The keyboard never covers the message box; the Chat tab's badge counts unread messages.
+
+## Phase 3: private messages
+
+Automated: `DmTest` (sealing, re-addressing and wrong-sender checks, the postbox, and the browser's vectors),
+`PartyTest.privateMessages` (through a real host that can't read them, including a message that waits while its
+recipient is away) and `tools/webtest/dm_test.py` (two browsers).
+
+On devices
+- [ ] People → the green message button on someone's row opens a private conversation; phone ↔ phone ↔ iPhone.
+- [ ] Unread private messages show on the person's button and the People tab.
+- [ ] "Check" shows the same 12 digits on both screens.
+- [ ] In the background, a private message notifies with a sound, titled 🔒 and their name.
+- [ ] Someone leaves and rejoins: a message sent while they were away arrives when they're back.
+
+## Phase 4: modes and moderation
+
+Automated: `ModerationTest` (the rules: who may act on whom, suggestions, slow mode, mute expiry),
+`PartyTest.moderatedParty` (suggest and approve, a member can't approve, mute drops chat, kick, ban and a refused
+rejoin, approve-joiners) and `tools/webtest/mod_test.py` (two browsers against `:core:demoHost`, which takes host
+commands from `build/demo-cmds.txt`).
+
+On devices
+- [ ] Host → shield → Moderated: members' play, seek and playlist controls go grey; their Library button says
+      "Suggest"; a suggestion shows under Up next for moderators with No and Add.
+- [ ] People → ⋮ on someone: make a moderator; they can now drive and see the shield.
+- [ ] Mute for 60 s: their message box becomes "Muted by … · 0:59 left" and comes back on its own.
+- [ ] Slow mode 30 s: a second message within 30 s stays in the box with a countdown; moderators aren't slowed.
+- [ ] Hold a message → Pin to the top: it shows above the chat for everyone; ✕ unpins.
+- [ ] Remove someone: they're told why; Ban: they can't rejoin with the same identity.
+- [ ] Approve new joiners on: a new phone waits ("Waiting for the host to let you in…") until let in.

@@ -26,6 +26,12 @@ object Identity {
         private set
     val nodeId: String get() = keys.nodeId
 
+    /** The key pair for private messages, derived from the identity seed (so it never needs storing on its own). */
+    val dmKeys: io.github.amruthwo.slackr.core.crypto.Nacl.KeyPair by lazy {
+        val seed = keys.exportSeed()
+        try { io.github.amruthwo.slackr.core.DmBox.keyPairFromSeed(seed) } finally { seed.fill(0) }
+    }
+
     fun init(context: Context) {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stored = sp.getString("seed", null)

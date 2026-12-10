@@ -68,7 +68,8 @@ fun AppRoot() {
         WifiWait(wifiJoin, onCancel = { Parties.leave(context) })
     } else if (p != null) {
         // In a party, Back leaves the app (the party keeps going in the background); Leave is in the top bar.
-        if (screen == Screen.SETTINGS) {
+        val pip by io.github.amruthwo.slackr.party.Pip.active.collectAsState()
+        if (screen == Screen.SETTINGS && !pip) {
             BackHandler { screen = Screen.HOME }
             SettingsScreen(profile, onBack = { screen = Screen.HOME }, onEditProfile = { editingProfile = true }, onTour = { touring = true })
         } else {
