@@ -230,3 +230,23 @@ On devices
 - [ ] Invite → iPhone, laptop → Share the link: the link opens the party on a laptop.
 - [ ] Type the bare address on a laptop: Ask to join; the host's phone asks "… asks to join from a browser" with the
       same two emoji; Let in opens the party.
+
+## v0.1.4: seven more games
+
+Automated
+- `PlayTest`: each game played through on a fake clock (Blamr, Wouldja Rathr, Fibberish, Sketchy, Spyfail, Crimes
+  Against Productivity, Bingeo): phases, scoring, what only one person sees, late joiners dealt in, and the decks load.
+- `PartyTest.partyGamesOverTheNetwork`: over real sockets, each player gets only their own hand; Sketchy's strokes reach
+  everyone and someone joining mid-drawing gets it whole; a guesser can't draw; no trivia while another game is on.
+- `tools/webtest/play_test.py`: the list of games and a round of each in the browser, against the host and Mint Okapi
+  on the demo host (including drawing on the canvas with the mouse, and the video keeping its size for Bingeo).
+
+On devices
+- [ ] Games tab: the list of eight; each start screen; "‹ All games" goes back.
+- [ ] Blamr and Wouldja Rathr with three or more people; the spicy decks.
+- [ ] Fibberish: typing the real answer is refused with a note; your own fake can't be picked.
+- [ ] Sketchy: drawing with a finger is smooth on the artist's phone and on everyone else's; Clear; guesses in the feed.
+- [ ] Spyfail: the role card starts face down; the spy can guess the place; a vote; the spy's last chance.
+- [ ] Crimes Against Productivity: hands of seven, pick-two cards, judging, office-safe and unfiltered decks.
+- [ ] Bingeo during a video: the video keeps its size; marks; five in a row ends it.
+- [ ] A game on a phone and a browser together; someone joining mid-game is dealt in.

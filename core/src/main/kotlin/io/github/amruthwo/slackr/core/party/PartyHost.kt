@@ -190,13 +190,51 @@ class PartyHost(
 
     private fun gameFrom(p: Profile, cmd: io.github.amruthwo.slackr.core.GameCmd) {
         when (cmd.action) {
-            io.github.amruthwo.slackr.core.GameAction.START -> if (mayRunGames(p.nodeId) &&
+            io.github.amruthwo.slackr.core.GameAction.START -> if (mayRunGames(p.nodeId) && !plays.state.running &&
                 trivia.start(p.nodeId, p.name, cmd.rounds ?: 3, cmd.perRound ?: 5)) note("${p.name} started Trivial Dispute.")
             io.github.amruthwo.slackr.core.GameAction.VOTE -> trivia.vote(p.nodeId, p.name, cmd.category ?: return)
             io.github.amruthwo.slackr.core.GameAction.ANSWER -> trivia.answer(p.nodeId, p.name, cmd.questionId ?: return, cmd.pick ?: return)
             io.github.amruthwo.slackr.core.GameAction.DISPUTE -> trivia.dispute(p.nodeId, p.name, cmd.questionId ?: return)
             io.github.amruthwo.slackr.core.GameAction.END ->
                 if (p.nodeId == trivia.state.startedBy || moderation.isMod(p.nodeId)) trivia.end()
+        }
+    }
+
+    // The other party games: one game at a time, trivia included.
+    private val plays = io.github.amruthwo.slackr.core.PlayRunner(nowNs = platform::nowNs,
+        present = { _roster.value.map { it.profile.nodeId to it.profile.name } })
+    private val _play = MutableStateFlow(io.github.amruthwo.slackr.core.PlayState())
+    override val play: StateFlow<io.github.amruthwo.slackr.core.PlayState> = _play
+    private val _secret = MutableStateFlow<io.github.amruthwo.slackr.core.PlaySecret?>(null)
+    override val secret: StateFlow<io.github.amruthwo.slackr.core.PlaySecret?> = _secret
+    private val _ink = MutableStateFlow(io.github.amruthwo.slackr.core.InkBoard())
+    override val ink: StateFlow<io.github.amruthwo.slackr.core.InkBoard> = _ink
+    override fun playCmd(cmd: io.github.amruthwo.slackr.core.PlayCmd) = playFrom(_me.value, cmd)
+    override fun draw(ink: io.github.amruthwo.slackr.core.Ink) = plays.ink(_me.value.nodeId, ink)
+
+    private fun playFrom(p: Profile, cmd: io.github.amruthwo.slackr.core.PlayCmd) {
+        when (cmd.action) {
+            io.github.amruthwo.slackr.core.PlayAction.START -> if (mayRunGames(p.nodeId) && !trivia.state.running &&
+                plays.start(p.nodeId, p.name, cmd.kind ?: return, cmd.rounds, cmd.deck, cmd.seconds))
+                note("${p.name} started ${io.github.amruthwo.slackr.core.PlayKind.title(cmd.kind)}.")
+            io.github.amruthwo.slackr.core.PlayAction.END ->
+                if (p.nodeId == plays.state.startedBy || moderation.isMod(p.nodeId)) plays.end()
+            else -> if (moderation.muted(p.nodeId) == null || cmd.action != io.github.amruthwo.slackr.core.PlayAction.GUESS) plays.cmd(p.nodeId, p.name, cmd)
+        }
+    }
+
+    private fun playChanged(s: io.github.amruthwo.slackr.core.PlayState) {
+        val was = _play.value
+        _play.value = s
+        broadcast(s)
+        if (s.phase == io.github.amruthwo.slackr.core.PlayPhase.OVER && was.phase != io.github.amruthwo.slackr.core.PlayPhase.OVER && s.gameId == was.gameId) {
+            val title = io.github.amruthwo.slackr.core.PlayKind.title(s.kind)
+            val names = s.winners.map { s.names[it] ?: nameOf(it) }
+            note(when {
+                names.isEmpty() -> "$title is over."
+                names.size == 1 -> "🏆 ${names[0]} won $title."
+                else -> "🏆 ${names.joinToString(" and ")} tied at $title."
+            })
         }
     }
 
@@ -329,6 +367,9 @@ class PartyHost(
 
     init {
         trivia.onState = ::gameChanged
+        plays.onState = ::playChanged
+        plays.onSecret = { id, sec -> if (id == _me.value.nodeId) _secret.value = sec else sessions[id]?.send(sec) }
+        plays.onInk = { ink -> _ink.value = plays.board; broadcast(ink) }
         trivia.onNote = { note(it) }
         sequencer.onPlaylist = { p -> _playlist.value = p; broadcast(p) }
         sequencer.onState = { s -> _state.value = s; broadcast(s) }
@@ -379,6 +420,7 @@ class PartyHost(
             while (!stopped) {
                 sequencer.tick()
                 trivia.tick()
+                plays.tick()
                 if (n % 10 == 0 && moderation.expire()) modChanged()
                 if (n % 50 == 0) platform.relayCache?.let { sequencer.holding(_me.value.nodeId, it.holding()) }
                 if (n++ % 20 == 0) refreshRoster()
@@ -595,6 +637,8 @@ class PartyHost(
             is io.github.amruthwo.slackr.core.ModCmd -> if (trusted(peer, msg)) applyMod(from, msg)
             is io.github.amruthwo.slackr.core.Reach -> { peer.reach = msg; refreshHeirs() }
             is io.github.amruthwo.slackr.core.GameCmd -> gameFrom(from, msg)
+            is io.github.amruthwo.slackr.core.PlayCmd -> playFrom(from, msg)
+            is io.github.amruthwo.slackr.core.Ink -> plays.ink(from.nodeId, msg)
             is io.github.amruthwo.slackr.core.Holding -> sequencer.holding(from.nodeId, msg.hashes.take(500))
             is Ready -> sequencer.ready(from.nodeId, msg.itemId)
             is NodeStats -> {
@@ -656,6 +700,8 @@ class PartyHost(
         peer.send(modOut())
         peer.send(lastHeirs ?: heirs())
         peer.send(trivia.state)
+        peer.send(plays.state)
+        plays.joined(nodeId, peer.profile?.name ?: "Guest").forEach(peer::send) // their cards, role or card, and the drawing so far
         sequencer.join(nodeId, hops = peer.hops, watching = !peer.web)
         refreshRoster(force = true)
         postbox.collect(nodeId, System.currentTimeMillis()).forEach(peer::send) // messages that came while they were away

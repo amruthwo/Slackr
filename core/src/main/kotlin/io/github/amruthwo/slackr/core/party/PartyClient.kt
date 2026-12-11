@@ -119,6 +119,18 @@ class PartyClient(
     override val game: StateFlow<io.github.amruthwo.slackr.core.GameState> = _game
     override fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd) = send(cmd)
     @Volatile private var lastGameVersion = -1L
+    private val _play = MutableStateFlow(io.github.amruthwo.slackr.core.PlayState())
+    override val play: StateFlow<io.github.amruthwo.slackr.core.PlayState> = _play
+    private val _secret = MutableStateFlow<io.github.amruthwo.slackr.core.PlaySecret?>(null)
+    override val secret: StateFlow<io.github.amruthwo.slackr.core.PlaySecret?> = _secret
+    private val _ink = MutableStateFlow(io.github.amruthwo.slackr.core.InkBoard())
+    override val ink: StateFlow<io.github.amruthwo.slackr.core.InkBoard> = _ink
+    @Volatile private var lastPlayVersion = -1L
+    override fun playCmd(cmd: io.github.amruthwo.slackr.core.PlayCmd) = send(cmd.copy(gameId = cmd.gameId ?: _play.value.gameId.ifEmpty { null }))
+    override fun draw(ink: io.github.amruthwo.slackr.core.Ink) {
+        _ink.value = _ink.value.with(ink.copy(by = me.value.nodeId)) // drawn here: shown at once, and the host's copy skipped
+        send(ink)
+    }
 
     override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) =
         send(keys?.let { io.github.amruthwo.slackr.core.ModSig.sign(cmd, it, System.currentTimeMillis()) } ?: cmd)
@@ -382,6 +394,7 @@ class PartyClient(
                 lastState = null
                 lastPlaylistVersion = -1
                 lastGameVersion = -1
+                lastPlayVersion = -1
                 pending = target
                 t.send(Wire.encode(Hello(profile = _me.value, appVersion = platform.build.versionName,
                     capabilities = Capabilities(canHost = relay != null, fullFlavor = platform.fullFlavor),
@@ -464,6 +477,12 @@ class PartyClient(
                 }
                 is io.github.amruthwo.slackr.core.Heirs -> _heirs.value = msg.heirs
                 is io.github.amruthwo.slackr.core.GameState -> if (msg.version > lastGameVersion) { lastGameVersion = msg.version; _game.value = msg }
+                is io.github.amruthwo.slackr.core.PlayState -> if (msg.version > lastPlayVersion || msg.gameId != _play.value.gameId) { lastPlayVersion = msg.version; _play.value = msg }
+                is io.github.amruthwo.slackr.core.PlaySecret -> _secret.value.let { old ->
+                    if (old == null || old.gameId != msg.gameId || msg.version > old.version) _secret.value = msg
+                }
+                // My own strokes came back from the host: already drawn (unless it's catching me up).
+                is io.github.amruthwo.slackr.core.Ink -> if (msg.by != me.value.nodeId || msg.full || msg.clear) _ink.value = _ink.value.with(msg)
                 // The host is about to leave on purpose: once it's gone, whoever it named takes over at once.
                 is io.github.amruthwo.slackr.core.Handover -> handoverTo = msg.heir
                 // Merging into another copy of the party: bring along what this phone added, and go to that host.

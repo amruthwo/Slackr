@@ -87,15 +87,21 @@ const Games = (() => {
     })(t0);
   }
 
-  /** The countdown: a squiggly line that gets twitchier as time runs out. */
+  /** The countdown: a wavy line that gets shorter as time runs out, and livelier near the end. */
+  let sqPhase = 0, sqLast = performance.now();
   function squiggle() {
     const svg = $('#g-squiggle'); if (!svg) return;
     const left = leftMs(), frac = g.phaseMs ? Math.min(1, left / g.phaseMs) : 0;
     const W = 300, H = 16, len = W * frac;
     const urgency = 1 - frac;
-    const amp = 1.5 + urgency * 4.5, waves = 9 + urgency * 9, phase = performance.now() / (260 - urgency * 180);
-    let d = `M 0 ${H / 2}`;
-    for (let x = 2; x <= len; x += 2) d += ` L ${x} ${(H / 2 + Math.sin((x / W) * waves * Math.PI * 2 + (Cast.reduced() ? 0 : phase)) * amp).toFixed(2)}`;
+    // The wave's position builds up frame by frame (speeding up stays smooth); the wavelength stays put.
+    const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - sqLast) / 1000));
+    sqLast = now;
+    if (!Cast.reduced()) sqPhase = (sqPhase + dt * (3 + urgency * 9)) % (Math.PI * 2000);
+    const amp = 1.5 + urgency * 3.5, wavelength = W / 12;
+    const y = (x) => (H / 2 + Math.sin((x / wavelength) * Math.PI * 2 - sqPhase) * amp).toFixed(2);
+    let d = `M 0 ${y(0)}`;
+    for (let x = 2; x <= len; x += 2) d += ` L ${x} ${y(x)}`;
     svg.querySelector('path').setAttribute('d', len > 1 ? d : '');
     const secs = $('#g-left');
     if (secs) {
@@ -107,7 +113,8 @@ const Games = (() => {
       secs.classList.toggle('urgent', g.phase === 'QUESTION' && left < 5000);
     }
   }
-  setInterval(() => { if (tab === 'games' && running()) squiggle(); }, 50);
+  // Every screen refresh while a game is on screen (smooth), resting otherwise.
+  (function tick() { if (tab === 'games' && running()) squiggle(); else sqLast = performance.now(); requestAnimationFrame(tick); })();
 
   // ------------------------------------------------------------------ rendering
 
@@ -117,12 +124,15 @@ const Games = (() => {
     g = m;
     // Things worth reacting to even when the tab isn't open.
     if (was.phase !== g.phase && g.phase === 'OVER' && (g.winners || []).includes(nodeId)) buzz([40, 60, 40, 60, 120]);
+    if (was.phase && was.phase !== 'OVER' && g.phase === 'OVER' && was.gameId === g.gameId) Play.setView('trivia'); // its awards
     render();
   }
 
   function render() {
-    $('#game-dot').classList.toggle('hidden', !(waiting() && tab !== 'games'));
+    $('#game-dot').classList.toggle('hidden', !((waiting() || Play.waiting()) && tab !== 'games'));
     if (tab !== 'games') { shown = ''; return; }
+    // The other games (play.js), or the list of games, unless trivia is on or picked.
+    if (!running() && (Play.running() || Play.view() !== 'trivia')) { shown = ''; Play.render(); return; }
     const key = running() ? `${g.gameId}/${g.phase}/${g.round}/${g.number}` : `lobby/${g.gameId}/${g.phase}`;
     if (key !== shown) { shown = key; full(); } else update();
   }
@@ -269,7 +279,7 @@ const Games = (() => {
   }
 
   function lobby(box) {
-    let h = `<div class="td-hero"><div class="td-logo big">Trivial <span>Dispute</span></div>
+    let h = `<button class="text-btn p-back" data-pview="list">‹ All games</button><div class="td-hero"><div class="td-logo big">Trivial <span>Dispute</span></div>
       <div class="td-lineup"></div>
       <p class="muted">Everyone answers on their own screen. Quick right answers score more, harder questions are worth more,
       and the last round counts double. The video keeps playing, and nobody has to play.</p></div>`;

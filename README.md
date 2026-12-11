@@ -22,7 +22,7 @@ browser. There's no server, no cloud and no account; nothing leaves the group.
 playlist, watch in sync, chat beside the video and message people privately (end to end), on Android and in
 the browser. Parties can be open or moderated, and a joined phone can extend the party with its own hotspot
 for people out of the host's range. If the host leaves, another phone takes over and the video keeps playing.
-Between videos (or during them) there's Trivial Dispute, a trivia game. Downloads come next.
+Between videos (or during them) there are eight party games, from trivia to drawing to movie bingo. Downloads come next.
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="24%" alt="Home">
@@ -82,7 +82,7 @@ host passes them on but can't read them, and a safety code on both screens shows
 
 **Mesh**: phones that join one hotspot and host another, so the group can reach further than one Wi-Fi.
 
-**Trivial Dispute (now)**: trivia night, where everyone answers on their own screen on one countdown. Vote on a
+**Trivial Dispute**: trivia night, where everyone answers on their own screen on one countdown. Vote on a
 category each round (three on offer, or a bit of everything); questions go from easy to hard, harder ones are worth
 more, quick answers earn a bonus and the final round counts double. A game-show announcer with opinions, a cast of
 characters who cheer and facepalm along with you, streaks, a race between rounds, awards for everyone (including
@@ -90,6 +90,23 @@ characters who cheer and facepalm along with you, streaks, a race between rounds
 midnight.
 About 5,000 questions from the Open Trivia Database, on the phone, so it works offline. The video keeps playing,
 and nobody has to play.
+
+**More games**, with the same cast, announcer, countdown and awards. Everyone plays on their own phone or browser:
+- **Blamr**: "Who's most likely to…?" Everyone votes for someone in the room; side with the room to score.
+- **Wouldja Rathr**: two choices, no fence-sitting. Points for picking the side the room picks, and an award for the
+  two people who agreed most.
+- **Fibberish**: write a fake answer to a real trivia question, then find the truth among everyone's fakes. Points
+  for the truth, and for everyone your fake fools.
+- **Sketchy**: take turns drawing a word while everyone else guesses; letters show as time runs out, and quicker
+  guesses score more.
+- **Spyfail** (3+ people): everyone is told the place except the spy. Ask each other questions, call a vote, and
+  catch the spy before they work out where you are.
+- **Crimes Against Productivity** (3+ people): fill in the blank with the funniest card in your hand; a judge picks
+  the best. An office-safe deck, or an unfiltered one for adults.
+- **Bingeo**: movie bingo while you watch, on a card of things that happen in films (and in the room). Five in a row
+  wins. The video keeps its full size.
+
+Blamr and Wouldja Rathr have a spicy deck for adults as well as a clean one.
 
 **Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
 moderators run the playlist. Moderators can mute (60 s, 5 min or until lifted), remove and ban people, pin a
@@ -144,6 +161,10 @@ GPL-3.0-or-later. See [LICENSE](LICENSE).
 
 The trivia questions come from the [Open Trivia Database](https://opentdb.com) and are shared under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); see
-[core/src/main/resources/trivia/LICENSE.txt](core/src/main/resources/trivia/LICENSE.txt). The games' display font is
+[core/src/main/resources/trivia/LICENSE.txt](core/src/main/resources/trivia/LICENSE.txt). The cards in Crimes Against
+Productivity are from [Cards Against Humanity](https://cardsagainsthumanity.com), shared under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (Slackr is free and is never sold); see
+[core/src/main/resources/play/LICENSE-cards.txt](core/src/main/resources/play/LICENSE-cards.txt). Slackr isn't
+connected with Cards Against Humanity LLC. The games' display font is
 [Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano, under the SIL Open Font License
 ([app/src/main/assets/web/fonts/LilitaOne-OFL.txt](app/src/main/assets/web/fonts/LilitaOne-OFL.txt)).

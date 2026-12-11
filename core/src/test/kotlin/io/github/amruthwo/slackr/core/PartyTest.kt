@@ -15,6 +15,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Real sockets on localhost: a host and two joiners whose clocks disagree with it by seconds. */
@@ -105,6 +106,64 @@ class PartyTest {
         waitFor("carl waits") { carl.status.value == LinkStatus.WAITING && host.lobby.value.size == 1 }
         host.answer(host.lobby.value.single().id, true)
         waitFor("carl in") { carl.status.value == LinkStatus.CONNECTED && host.roster.value.any { it.profile.name == "Carl" } }
+    }
+
+    @Test fun partyGamesOverTheNetwork() {
+        val hostPorts = NodePorts(freePort(), freePort())
+        val mesh = Mesh.create("Game night", "host", 0)
+        val hostP = profile("Synergy Llama")
+        val host = PartyHost(FakePlatform(0), hostP, mesh, hostPorts, announce = false)
+        host.start(); toStop += host::stop
+        fun join(p: Profile) = PartyClient(FakePlatform(0), p, "127.0.0.1", hostPorts, NodePorts(freePort(), freePort()), mesh.meshId, mesh.meshKey)
+            .also { it.start(); toStop += it::stop }
+        val annP = profile("Ann"); val bobP = profile("Bob")
+        val ann = join(annP); val bob = join(bobP)
+        waitFor("roster") { host.roster.value.size == 3 && ann.roster.value.size == 3 && bob.roster.value.size == 3 }
+
+        // Crimes Against Productivity, started by Ann: everyone gets their own hand, and only their own.
+        onUi { ann.playCmd(PlayCmd(PlayAction.START, kind = PlayKind.CARDS, rounds = 2)) }
+        waitFor("the game reaches everyone") { listOf(host.play, ann.play, bob.play).all { it.value.kind == PlayKind.CARDS && it.value.running } }
+        assertFalse(host.game.value.running)
+        host.gameCmd(GameCmd(GameAction.START)) // no trivia while another game's on
+        Thread.sleep(200)
+        assertFalse(host.game.value.running)
+        val gid = host.play.value.gameId
+        waitFor("hands dealt") { listOf(host.secret, ann.secret, bob.secret).all { it.value?.gameId == gid && it.value?.hand?.size == 7 } }
+        assertEquals(3, listOf(host, ann, bob).map { it.secret.value!!.hand }.toSet().size, "three different hands")
+        // Everyone but the judge plays; the judge picks; the winner gets a point.
+        val judge = host.play.value.lead
+        val all = mapOf(hostP.nodeId to host as io.github.amruthwo.slackr.core.party.Party, annP.nodeId to ann, bobP.nodeId to bob)
+        val need = host.play.value.need
+        all.filterKeys { it != judge }.forEach { (_, party) -> onUi { party.playCmd(PlayCmd(PlayAction.PLAY, texts = party.secret.value!!.hand.take(need))) } }
+        waitFor("judging") { all.values.all { it.play.value.phase == PlayPhase.JUDGE } }
+        onUi { all.getValue(judge).playCmd(PlayCmd(PlayAction.PICK, pick = 0)) }
+        waitFor("a winner") { all.values.all { it.play.value.phase == PlayPhase.REVEAL && it.play.value.gained.size == 1 } }
+        onUi { ann.playCmd(PlayCmd(PlayAction.END)) }
+        waitFor("over") { all.values.all { it.play.value.phase == PlayPhase.OVER } }
+        waitFor("the note") { bob.chat.value.any { it.system && it.text.contains("Crimes Against Productivity") } }
+
+        // Sketchy: the artist's strokes reach everyone, and a late joiner gets the drawing so far.
+        host.playCmd(PlayCmd(PlayAction.START, kind = PlayKind.SKETCHY, rounds = 1, seconds = 60))
+        waitFor("choosing") { all.values.all { it.play.value.kind == PlayKind.SKETCHY && it.play.value.phase == PlayPhase.CHOOSE } }
+        val artist = all.getValue(host.play.value.lead)
+        waitFor("the artist's words") { artist.secret.value?.words?.size == 3 }
+        assertTrue(all.filterValues { it !== artist }.values.none { it.secret.value?.words?.isNotEmpty() == true && it.secret.value?.gameId == host.play.value.gameId })
+        onUi { artist.playCmd(PlayCmd(PlayAction.PICK, pick = 0)) }
+        waitFor("drawing") { all.values.all { it.play.value.phase == PlayPhase.DRAW } }
+        val p = host.play.value
+        onUi { artist.draw(Ink(p.gameId, p.round, 1, 2, 6, listOf(10, 10, 20, 20))) }
+        onUi { artist.draw(Ink(p.gameId, p.round, 1, 2, 6, listOf(30, 30))) }
+        waitFor("the stroke everywhere") { all.values.all { it.ink.value.strokes.singleOrNull()?.pts == listOf(10, 10, 20, 20, 30, 30) } }
+        val cam = join(profile("Cam"))
+        waitFor("Cam catches up") { cam.play.value.phase == PlayPhase.DRAW && cam.ink.value.strokes.singleOrNull()?.pts == listOf(10, 10, 20, 20, 30, 30) }
+        // A guesser can't draw.
+        val guesser = all.values.first { it !== artist }
+        onUi { guesser.draw(Ink(p.gameId, p.round, 9, 0, 6, listOf(500, 500))) }
+        Thread.sleep(300)
+        assertEquals(1, host.ink.value.strokes.size)
+        val word = artist.secret.value!!.word
+        onUi { guesser.playCmd(PlayCmd(PlayAction.GUESS, text = word)) }
+        waitFor("a right guess") { host.play.value.feed.any { it.kind == "right" } }
     }
 
     @Test fun privateMessages() {

@@ -104,6 +104,15 @@ fun main(args: Array<String>) {
                 runCatching {
                     // {"lobby":"admit"} or {"lobby":"deny"}: answers everyone asking to join.
                     if (line.contains("\"lobby\"")) host.lobby.value.forEach { host.answer(it.id, line.contains("admit")) }
+                    // A party game move: {"t":"playCmd",…} or {"t":"ink",…}, as the host, or as Mint Okapi with "by":"okapi".
+                    else if (line.contains("\"t\":\"playCmd\"") || line.contains("\"t\":\"ink\"")) {
+                        val okapi = line.contains("\"by\":\"okapi\"")
+                        when (val m = io.github.amruthwo.slackr.core.Wire.decode(line.replace("\"by\":\"okapi\"", "\"by\":\"\""))) {
+                            is io.github.amruthwo.slackr.core.PlayCmd -> if (okapi) bridge.playCmd(m) else host.playCmd(m)
+                            is io.github.amruthwo.slackr.core.Ink -> if (okapi) bridge.draw(m) else host.draw(m)
+                            else -> println("bad command: $line")
+                        }
+                    }
                     else if (line.contains("\"g\":1") || line.contains("\"g\": 1"))
                         host.gameCmd(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.GameCmd.serializer(), line))
                     else host.moderate(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.ModCmd.serializer(), line))
@@ -113,6 +122,12 @@ fun main(args: Array<String>) {
             done = lines.size
         }
     }
+    // For tests: what the host and Mint Okapi can see that others can't (their cards, role or word), one JSON per line.
+    val secretsFile = java.io.File("build/demo-secrets.txt").apply { writeText("") }
+    fun writeSecrets() = secretsFile.writeText(listOf("host" to host.secret.value, "okapi" to bridge.secret.value).joinToString("") { (who, s) ->
+        "$who\t${s?.let { io.github.amruthwo.slackr.core.Wire.encode(it) } ?: "null"}\n" })
+    kotlin.concurrent.thread(isDaemon = true) { kotlinx.coroutines.runBlocking { host.secret.collect { writeSecrets() } } }
+    kotlin.concurrent.thread(isDaemon = true) { kotlinx.coroutines.runBlocking { bridge.secret.collect { writeSecrets() } } }
     // For tests: who's asking to join and the two emoji the host would see, one "name code" line each.
     val lobbyFile = java.io.File("build/demo-lobby.txt").apply { writeText("") }
     kotlin.concurrent.thread(isDaemon = true) {

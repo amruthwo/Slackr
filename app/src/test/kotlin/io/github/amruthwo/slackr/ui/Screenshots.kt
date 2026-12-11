@@ -123,6 +123,11 @@ class Screenshots {
         override fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd) {}
         override val game = MutableStateFlow(io.github.amruthwo.slackr.core.GameState())
         override fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd) {}
+        override val play = MutableStateFlow(io.github.amruthwo.slackr.core.PlayState())
+        override val secret = MutableStateFlow<io.github.amruthwo.slackr.core.PlaySecret?>(null)
+        override val ink = MutableStateFlow(io.github.amruthwo.slackr.core.InkBoard())
+        override fun playCmd(cmd: io.github.amruthwo.slackr.core.PlayCmd) {}
+        override fun draw(ink: io.github.amruthwo.slackr.core.Ink) {}
         override val dms = MutableStateFlow(emptyList<io.github.amruthwo.slackr.core.DmMsg>())
         override fun sendDm(to: String, text: String, replyTo: String?) = false
         override fun dmSafetyCode(nodeId: String): String? = null
@@ -208,6 +213,59 @@ class Screenshots {
                 aw("w1", io.github.amruthwo.slackr.core.AwardKind.CONFIDENTLY_WRONG, "Confidently wrong", "Wrong in 0.8 s, with conviction.")),
             daily = io.github.amruthwo.slackr.core.Daily("2026-12-09", mapOf("me" to 2140, "a2" to 1990, "host" to 1630, "w1" to 300), mapOf("me" to 1), gameNames))))
     }
+
+    // The other party games.
+    private fun playParty(p: io.github.amruthwo.slackr.core.PlayState, s: io.github.amruthwo.slackr.core.PlaySecret? = null,
+                          ink: io.github.amruthwo.slackr.core.InkBoard = io.github.amruthwo.slackr.core.InkBoard()) =
+        demoParty().also { it.play.value = p; it.secret.value = s; it.ink.value = ink }
+    private fun ps(kind: String, phase: String, round: Int = 2, rounds: Int = 10, ms: Long = 20_000) = io.github.amruthwo.slackr.core.PlayState(
+        version = 4, gameId = "p", kind = kind, phase = phase, startedBy = "host", round = round, rounds = rounds,
+        deadlineMeshNs = 1_000_000_000L + ms * 600_000, phaseMs = ms, names = gameNames)
+
+    @Test fun gamesList() = shot("20-games") { GamesTab(demoParty()) }
+
+    @Test fun cardsJudge() = shot("21-cards") {
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.CARDS, io.github.amruthwo.slackr.core.PlayPhase.REVEAL, ms = 8_000).copy(
+            lead = "host", prompt = "What's my secret power?", need = 1, answer = 1,
+            options = listOf("Crying into the pancake batter.", "A sweater vest.", "Doing a cartwheel."),
+            authors = listOf(listOf("a2"), listOf("me"), listOf("w1")), gained = mapOf("me" to 1), scores = mapOf("me" to 3, "a2" to 2, "w1" to 1, "host" to 2),
+            quip = "A point for Caffeinated Capybara. The judge has spoken.")))
+    }
+
+    @Test fun sketchy() = shot("22-sketchy") {
+        val wave = (0..40).flatMap { i -> listOf(150 + i * 18, (500 + 220 * kotlin.math.sin(i / 5.0)).toInt()) }
+        val board = io.github.amruthwo.slackr.core.InkBoard("p", 3, listOf(
+            io.github.amruthwo.slackr.core.Ink("p", 3, 1, 2, 6, wave, full = true),
+            io.github.amruthwo.slackr.core.Ink("p", 3, 2, 4, 14, listOf(820, 200, 850, 230, 870, 270), full = true)))
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.SKETCHY, io.github.amruthwo.slackr.core.PlayPhase.DRAW, round = 3, rounds = 1, ms = 80_000).copy(
+            lead = "a2", hint = "_ _ _ _ _", acted = listOf("w1"),
+            feed = listOf(io.github.amruthwo.slackr.core.FeedLine("host", "snake?", "guess"), io.github.amruthwo.slackr.core.FeedLine("a3", "is close", "close"),
+                io.github.amruthwo.slackr.core.FeedLine("w1", "got it!", "right"))), ink = board))
+    }
+
+    @Test fun rathr() = shot("23-rathr") {
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.RATHR, io.github.amruthwo.slackr.core.PlayPhase.REVEAL, ms = 6_000).copy(
+            prompt = "Would you rather…", options = listOf("Have a rewind button for your life", "Have a pause button for your life"),
+            picks = mapOf("me" to 0, "host" to 0, "a2" to 1, "w1" to 0), counts = mapOf("0" to 3, "1" to 1), gained = mapOf("me" to 100, "host" to 100, "w1" to 100),
+            quip = "Only Synergy Octopus would rather have a pause button for your life. Bold.")))
+    }
+
+    @Test fun spyfail() = shot("24-spyfail") {
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.SPYFAIL, io.github.amruthwo.slackr.core.PlayPhase.TALK, round = 1, rounds = 4, ms = 300_000).copy(
+            options = listOf("host", "me", "a2", "w1"), list = listOf("Airplane", "Bank", "Beach", "Casino", "Circus", "Cruise ship", "Hospital", "Hotel", "Movie theater", "Museum"),
+            quip = "Timezone Goldfish asks first: pick someone and ask them a question about the place."),
+            io.github.amruthwo.slackr.core.PlaySecret("p", 1, place = "Movie theater", role = "Projectionist")))
+    }
+
+    @Test fun bingeo() = shot("25-bingeo") {
+        val card = PlayDecksForShots.squares.take(24).toMutableList().apply { add(12, "Free") }
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.BINGEO, io.github.amruthwo.slackr.core.PlayPhase.PLAY, round = 1, rounds = 1, ms = 0).copy(
+            deadlineMeshNs = 0, quip = "Watch, and mark a square when it happens. Five in a row wins.", best = mapOf("a2" to 4, "me" to 3),
+            feed = listOf(io.github.amruthwo.slackr.core.FeedLine("a2", card[6], "mark"), io.github.amruthwo.slackr.core.FeedLine("me", card[3], "mark"))),
+            io.github.amruthwo.slackr.core.PlaySecret("p", 3, card = card, marked = listOf(3, 7, 12, 18))))
+    }
+
+    private object PlayDecksForShots { val squares get() = io.github.amruthwo.slackr.core.PlayDecks.bundled.bingeo }
 
     @Test fun toolbar() = shot("19-toolbar") {
         Column(Modifier.padding(16.dp)) {

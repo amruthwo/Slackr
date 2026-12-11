@@ -271,13 +271,15 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 }
             }
         }
+        // Bingeo is played while watching: the video keeps its size.
+        val watchAlong = party.play.collectAsState().value.let { it.running && it.kind == io.github.amruthwo.slackr.core.PlayKind.BINGEO }
         Box(Modifier.weight(1f)) {
         if (landscape) {
             // The panel gets a third of the width, but never less than fits a row (title, Play now, menu).
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 // Playing a game: the game gets the room, the video steps aside.
                 val panel by androidx.compose.animation.core.animateDpAsState(
-                    if (tab == GAMES_TAB) maxOf(420.dp, maxWidth * 0.5f) else maxOf(340.dp, maxWidth * 0.32f), label = "panel")
+                    if (tab == GAMES_TAB && !watchAlong) maxOf(420.dp, maxWidth * 0.5f) else maxOf(340.dp, maxWidth * 0.32f), label = "panel")
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
                         Stage(party, full = false, onFullScreen = ::enterFull)
@@ -295,7 +297,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
             val typing = WindowInsets.isImeVisible
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 val natural = maxWidth / maxOf(aspect, 0.5f)
-                val games = tab == GAMES_TAB
+                val games = tab == GAMES_TAB && !watchAlong
                 val chosen = if (games) gamesSplit else watchSplit
                 val target = when {
                     typing -> minOf(natural, maxHeight * 0.3f)
@@ -667,7 +669,9 @@ private fun Panel(party: Party, tab: Int, onTab: (Int) -> Unit, modifier: Modifi
     var showPeople by rememberSaveable { mutableStateOf(false) }
     val unreadDm = unreadDms(dms)
     val game by party.game.collectAsState()
-    val gameWaits = gameWaitingOn(game, me.nodeId)
+    val play by party.play.collectAsState()
+    val secret by party.secret.collectAsState()
+    val gameWaits = gameWaitingOn(game, me.nodeId) || playWaitingOn(play, secret, me.nodeId)
     Column(modifier.imePadding()) {
         // An M3 Expressive button group, one brand color each: the chosen one fills, morphs and shows its name.
         val n = unread + unreadDm

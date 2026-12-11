@@ -1,0 +1,17 @@
+Crimes Against Productivity: the cards
+
+The card text in cards.json is from Cards Against Humanity (https://cardsagainsthumanity.com), by Cards Against
+Humanity LLC, and is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+License (CC BY-NC-SA 4.0): https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+"Office-safe" is the Family Edition (Free Print & Play Public Beta); "Unfiltered" is the Base Set. The text was taken
+from JSON Against Humanity by Chris Hallberg (https://github.com/crhallberg/json-against-humanity), CC BY-NC-SA 4.0.
+
+Changes: only cards that take one or two answers are kept, duplicates are removed, formatting marks are taken out,
+and blanks are written as a single underscore (tools/cards/build_decks.py). This file of cards, as changed, is shared
+under the same license. Slackr is free and is never sold, as the NonCommercial term requires.
+
+Cards Against Humanity is a trademark of Cards Against Humanity LLC. Slackr isn't connected with or endorsed by it,
+and its game has its own name.
+
+The rest of Slackr is GPL-3.0-or-later; these cards are a separate work under CC BY-NC-SA 4.0.

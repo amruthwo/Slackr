@@ -28,7 +28,9 @@ try:
         x.js(f"document.querySelector('#pf-name').value = '{name}'"); x.js("document.querySelector('#pf-save').click()")
     time.sleep(3)
     for x in (a, b): x.js("document.querySelector('.tab[data-tab=games]').click()")
-    ok(a.js("!!document.querySelector('#g-start')"), "the Games tab offers a game")
+    ok(a.js("document.querySelectorAll('.p-game').length") == 8, "the Games tab lists the games")
+    for x in (a, b): x.js("document.querySelector('[data-pview=trivia]').click()")
+    ok(a.js("!!document.querySelector('#g-start')"), "Trivial Dispute's start screen")
     ok("Open Trivia Database" in a.js("document.querySelector('#tab-games').textContent"), "with the questions' credit")
     a.screenshot(shot + "-start.png")
 

@@ -106,6 +106,15 @@ interface Party {
     /** Trivia night (and later games): what's on, as the host runs it. */
     val game: StateFlow<io.github.amruthwo.slackr.core.GameState>
     fun gameCmd(cmd: io.github.amruthwo.slackr.core.GameCmd)
+    /** The other party games (Blamr, Sketchy, …): what's on, as the host runs it. */
+    val play: StateFlow<io.github.amruthwo.slackr.core.PlayState>
+    /** What only this person may see in the game that's on (their cards, their role, their word). */
+    val secret: StateFlow<io.github.amruthwo.slackr.core.PlaySecret?>
+    /** Sketchy's drawing so far. */
+    val ink: StateFlow<io.github.amruthwo.slackr.core.InkBoard>
+    fun playCmd(cmd: io.github.amruthwo.slackr.core.PlayCmd)
+    /** Sketchy: part of a stroke, from the one drawing. */
+    fun draw(ink: io.github.amruthwo.slackr.core.Ink)
     /** A moderation request; the host checks it's allowed. */
     fun moderate(cmd: io.github.amruthwo.slackr.core.ModCmd)
 

@@ -1,0 +1,387 @@
+[
+{
+"place": "Airplane",
+"roles": [
+"Pilot",
+"Flight attendant",
+"Passenger in a middle seat",
+"Air marshal",
+"Nervous flyer",
+"Baby in row 12"
+]
+},
+{
+"place": "Bank",
+"roles": [
+"Teller",
+"Manager",
+"Robber",
+"Security guard",
+"Customer",
+"Loan officer"
+]
+},
+{
+"place": "Beach",
+"roles": [
+"Lifeguard",
+"Surfer",
+"Ice cream seller",
+"Sunbather",
+"Kid building a sandcastle",
+"Photographer"
+]
+},
+{
+"place": "Casino",
+"roles": [
+"Dealer",
+"High roller",
+"Security",
+"Bartender",
+"Lucky tourist",
+"Pit boss"
+]
+},
+{
+"place": "Circus",
+"roles": [
+"Clown",
+"Acrobat",
+"Lion tamer",
+"Ringmaster",
+"Juggler",
+"Audience member"
+]
+},
+{
+"place": "Cruise ship",
+"roles": [
+"Captain",
+"Cook",
+"Entertainer",
+"Rich passenger",
+"Bartender",
+"Seasick tourist"
+]
+},
+{
+"place": "Hospital",
+"roles": [
+"Doctor",
+"Nurse",
+"Patient",
+"Surgeon",
+"Visitor",
+"Receptionist"
+]
+},
+{
+"place": "Hotel",
+"roles": [
+"Receptionist",
+"Bellhop",
+"Guest",
+"Housekeeper",
+"Manager",
+"Concierge"
+]
+},
+{
+"place": "Movie theater",
+"roles": [
+"Ticket seller",
+"Projectionist",
+"Popcorn seller",
+"Couple on a date",
+"Loud talker",
+"Usher"
+]
+},
+{
+"place": "Museum",
+"roles": [
+"Guide",
+"Guard",
+"Art thief",
+"Tourist",
+"Curator",
+"School kid"
+]
+},
+{
+"place": "Pirate ship",
+"roles": [
+"Captain",
+"Cook",
+"Lookout",
+"Prisoner",
+"Parrot",
+"First mate"
+]
+},
+{
+"place": "Space station",
+"roles": [
+"Commander",
+"Engineer",
+"Scientist",
+"Alien",
+"Space tourist",
+"Doctor"
+]
+},
+{
+"place": "Submarine",
+"roles": [
+"Captain",
+"Sonar operator",
+"Cook",
+"Engineer",
+"Navigator",
+"Stowaway"
+]
+},
+{
+"place": "Supermarket",
+"roles": [
+"Cashier",
+"Shopper",
+"Manager",
+"Shelf stacker",
+"Butcher",
+"Kid lost in aisle 5"
+]
+},
+{
+"place": "School",
+"roles": [
+"Teacher",
+"Principal",
+"Student",
+"Janitor",
+"Lunch lady",
+"Substitute teacher"
+]
+},
+{
+"place": "Restaurant",
+"roles": [
+"Chef",
+"Waiter",
+"Food critic",
+"Customer",
+"Dishwasher",
+"Host"
+]
+},
+{
+"place": "Zoo",
+"roles": [
+"Zookeeper",
+"Vet",
+"Tourist",
+"Photographer",
+"Escaped monkey",
+"Ice cream seller"
+]
+},
+{
+"place": "Wedding",
+"roles": [
+"Bride",
+"Groom",
+"Best man",
+"Photographer",
+"Uninvited guest",
+"DJ"
+]
+},
+{
+"place": "Police station",
+"roles": [
+"Detective",
+"Officer",
+"Suspect",
+"Lawyer",
+"Witness",
+"Desk sergeant"
+]
+},
+{
+"place": "Train",
+"roles": [
+"Conductor",
+"Passenger",
+"Ticket inspector",
+"Snack cart attendant",
+"Tourist",
+"Sleeping commuter"
+]
+},
+{
+"place": "Gym",
+"roles": [
+"Personal trainer",
+"Bodybuilder",
+"Beginner",
+"Receptionist",
+"Yoga teacher",
+"Person who grunts too loud"
+]
+},
+{
+"place": "Ski resort",
+"roles": [
+"Ski instructor",
+"Snowboarder",
+"Lift operator",
+"Hot cocoa seller",
+"Injured skier",
+"Rescue team"
+]
+},
+{
+"place": "Movie set",
+"roles": [
+"Director",
+"Star actor",
+"Stunt double",
+"Camera operator",
+"Extra",
+"Makeup artist"
+]
+},
+{
+"place": "Concert",
+"roles": [
+"Lead singer",
+"Drummer",
+"Fan in the front row",
+"Security",
+"Sound engineer",
+"Merch seller"
+]
+},
+{
+"place": "Library",
+"roles": [
+"Librarian",
+"Student",
+"Author",
+"Person napping",
+"Book club member",
+"Kid at story time"
+]
+},
+{
+"place": "Farm",
+"roles": [
+"Farmer",
+"Tractor driver",
+"Vet",
+"Scarecrow",
+"Tourist picking apples",
+"Sheepdog"
+]
+},
+{
+"place": "Haunted house",
+"roles": [
+"Ghost",
+"Paranormal investigator",
+"Scared visitor",
+"Owner",
+"Tour guide",
+"Medium"
+]
+},
+{
+"place": "Office",
+"roles": [
+"Boss",
+"Intern",
+"Accountant",
+"IT person",
+"Receptionist",
+"Person who microwaves fish"
+]
+},
+{
+"place": "Camping trip",
+"roles": [
+"Scout leader",
+"Camper",
+"Park ranger",
+"Bear",
+"Person who forgot the tent",
+"Storyteller"
+]
+},
+{
+"place": "Spa",
+"roles": [
+"Massage therapist",
+"Receptionist",
+"Guest",
+"Manicurist",
+"Yoga teacher",
+"Sauna regular"
+]
+},
+{
+"place": "Theme park",
+"roles": [
+"Ride operator",
+"Mascot",
+"Screaming kid",
+"Food seller",
+"Tourist",
+"Photographer"
+]
+},
+{
+"place": "Polar station",
+"roles": [
+"Scientist",
+"Cook",
+"Doctor",
+"Radio operator",
+"Explorer",
+"Penguin researcher"
+]
+},
+{
+"place": "Military base",
+"roles": [
+"General",
+"Soldier",
+"Medic",
+"Cook",
+"Spy",
+"Pilot"
+]
+},
+{
+"place": "Carnival",
+"roles": [
+"Fortune teller",
+"Game booth owner",
+"Kid with cotton candy",
+"Ferris wheel operator",
+"Strongman",
+"Clown"
+]
+},
+{
+"place": "Embassy",
+"roles": [
+"Ambassador",
+"Diplomat",
+"Security guard",
+"Translator",
+"Tourist who lost a passport",
+"Secretary"
+]
+}
+]

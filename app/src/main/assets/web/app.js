@@ -250,6 +250,9 @@ function connect() {
       case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); Games.render(); } break;
       case 'held': link = 'held'; render(); break;
       case 'game': Games.onState(m); break;
+      case 'play': Play.onState(m); break;
+      case 'secret': Play.onSecret(m); break;
+      case 'ink': Play.onInk(m); break;
       case 'roster': {
         roster = m.members;
         for (const x of roster) { const k = x.profile.dmKey && SlackrLink.unb64(x.profile.dmKey); if (k && k.length === 32) dmKeyBook[x.profile.nodeId] = k; }
@@ -877,7 +880,7 @@ function showTab(name) {
   $('#tab-next').classList.toggle('hidden', tab !== 'next');
   $('#tab-people-wrap').classList.toggle('hidden', tab !== 'people');
   $('#tab-games').classList.toggle('hidden', tab !== 'games');
-  document.body.classList.toggle('gaming', tab === 'games'); // the video steps aside for the game (style.css)
+  document.body.classList.toggle('gaming', tab === 'games' && !Play.watchAlong()); // the video steps aside for the game (style.css), except for Bingeo
   if (tab === 'games') Games.render();
   if (tab === 'chat') { chatSeen = lastSeq(); scrollChat(true); }
   renderUnread();

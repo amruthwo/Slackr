@@ -106,8 +106,8 @@ import kotlin.random.Random
 // stamps, confetti, scores that count up, a race track, the announcer and the awards. The host runs the game.
 
 private val DIFFICULTY = listOf("Easy", "Medium", "Hard")
-private val Gold = Color(0xFFF5B82E)
-private val Ochre = Color(0xFFB58300)
+internal val Gold = Color(0xFFF5B82E)
+internal val Ochre = Color(0xFFB58300)
 
 /** The game-show face (Lilita One, OFL), from the web client's assets so there's one copy. */
 @Composable
@@ -129,7 +129,7 @@ private val AWARD_POSE = mapOf(
 )
 
 /** Small haptic moments (Android only: browsers on iPhones can't). */
-private class Buzz(private val view: android.view.View, private val off: Boolean) {
+internal class Buzz(private val view: android.view.View, private val off: Boolean) {
     fun tick() { if (!off) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     fun tap() { if (!off) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
     fun yes() { if (!off) view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS) }
@@ -137,8 +137,37 @@ private class Buzz(private val view: android.view.View, private val off: Boolean
     fun thud() { if (!off) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 }
 
+/** The Games tab: the list of games, Trivial Dispute, or one of the others (PlayGames.kt). */
 @Composable
 internal fun GamesTab(party: Party, modifier: Modifier = Modifier) {
+    val g by party.game.collectAsState()
+    val play by party.play.collectAsState()
+    // Opened after a game ended: its results; otherwise the list.
+    var view by rememberSaveable { mutableStateOf(when {
+        play.gameId.isNotEmpty() && play.phase == io.github.amruthwo.slackr.core.PlayPhase.OVER -> play.kind
+        g.gameId.isNotEmpty() && !g.running -> "trivia"
+        else -> "list"
+    }) }
+    // A game that just finished: its results (and awards) stay up.
+    var lastTrivia by remember { mutableStateOf(g.phase to g.gameId) }
+    var lastPlay by remember { mutableStateOf(play.phase to play.gameId) }
+    LaunchedEffect(g.phase, g.gameId) {
+        if (g.phase == GamePhase.OVER && lastTrivia.first != GamePhase.OVER && lastTrivia.second == g.gameId && g.gameId.isNotEmpty()) view = "trivia"
+        lastTrivia = g.phase to g.gameId
+    }
+    LaunchedEffect(play.phase, play.gameId) {
+        if (play.phase == io.github.amruthwo.slackr.core.PlayPhase.OVER && lastPlay.first != io.github.amruthwo.slackr.core.PlayPhase.OVER &&
+            lastPlay.second == play.gameId && play.gameId.isNotEmpty()) view = play.kind
+        lastPlay = play.phase to play.gameId
+    }
+    when {
+        g.running || (view == "trivia" && !play.running) -> TriviaTab(party, modifier) { view = "list" }
+        else -> PlayTab(party, view, { view = it }, modifier)
+    }
+}
+
+@Composable
+private fun TriviaTab(party: Party, modifier: Modifier, onBack: () -> Unit) {
     val g by party.game.collectAsState()
     val me by party.me.collectAsState()
     val roster by party.roster.collectAsState()
@@ -159,6 +188,7 @@ internal fun GamesTab(party: Party, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (!g.running) {
+                TextButton(onClick = onBack, modifier = Modifier.offset(x = (-8).dp)) { Text("‹ All games") }
                 Lobby(g, me.nodeId, mayStart, font, colorOf, confetti, still) { rounds, per -> party.gameCmd(GameCmd(GameAction.START, rounds = rounds, perRound = per)) }
                 return@Column
             }
@@ -193,11 +223,16 @@ internal fun GamesTab(party: Party, modifier: Modifier = Modifier) {
 // ------------------------------------------------------------------ pieces
 
 @Composable
-private fun Logo(font: FontFamily, size: TextUnit, modifier: Modifier = Modifier) {
+private fun Logo(font: FontFamily, size: TextUnit, modifier: Modifier = Modifier) = GameLogo("Trivial ", "Dispute", BrandColors.Blue, BrandColors.Red, font, size, modifier)
+
+/** A game's name in the game-show face, in two colors, tilted a little. [a] in Unspecified: the text color. */
+@Composable
+internal fun GameLogo(a: String, b: String, ca: Color, cb: Color, font: FontFamily, size: TextUnit, modifier: Modifier = Modifier) {
+    val ink = if (ca == Color.Unspecified) MaterialTheme.colorScheme.onSurface else ca
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(color = BrandColors.Blue)) { append("Trivial ") }
-            withStyle(SpanStyle(color = BrandColors.Red)) { append("Dispute") }
+            withStyle(SpanStyle(color = ink)) { append(a) }
+            withStyle(SpanStyle(color = cb)) { append(b) }
         },
         style = TextStyle(fontFamily = font, fontSize = size, letterSpacing = 0.5.sp,
             shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.12f), Offset(3f, 3f), 0f)),
@@ -208,13 +243,11 @@ private fun Logo(font: FontFamily, size: TextUnit, modifier: Modifier = Modifier
 @Composable
 private fun Header(party: Party, g: GameState, font: FontFamily, buzz: Buzz, me: String) {
     var left by remember { mutableLongStateOf(0L) }
-    var t by remember { mutableLongStateOf(0L) }
     LaunchedEffect(g.version) {
         var lastSec = -1L
         while (true) {
-            // About 30 times a second: smooth enough for the squiggle, and lets the screen settle when still.
+            // About 30 times a second: the time left (the wave itself moves every frame, in Squiggle).
             delay(33)
-            t = System.nanoTime()
             val now = party.meshNow() ?: 0L
             left = ((g.deadlineMeshNs - now) / 1_000_000).coerceIn(0, g.phaseMs)
             val s = (left + 999) / 1000
@@ -245,30 +278,41 @@ private fun Header(party: Party, g: GameState, font: FontFamily, buzz: Buzz, me:
                 modifier = Modifier.scale(beat.value))
         }
         Squiggle(
-            frac = if (g.phaseMs > 0) (left.toFloat() / g.phaseMs).coerceIn(0f, 1f) else 0f, t = t,
+            frac = if (g.phaseMs > 0) (left.toFloat() / g.phaseMs).coerceIn(0f, 1f) else 0f,
             color = when (g.phase) { GamePhase.QUESTION -> BrandColors.Blue; GamePhase.VOTING -> BrandColors.Yellow; else -> BrandColors.Green },
         )
         if (g.final && g.phase != GamePhase.SCORES) Stamp("Final round · double points", font, BrandColors.Red, Modifier.padding(top = 6.dp), size = 15.sp, tilt = -3f)
     }
 }
 
-/** The countdown: a squiggly line that gets twitchier as time runs out. */
+/**
+ * The countdown: a wavy line that gets shorter as time runs out, and livelier near the end (taller waves that roll
+ * faster). The wave's position builds up frame by frame, so speeding up stays smooth; the wavelength stays put.
+ */
 @Composable
-private fun Squiggle(frac: Float, t: Long, color: Color) {
+internal fun Squiggle(frac: Float, color: Color) {
     val still = rememberReducedMotion()
+    val urgency by androidx.compose.runtime.rememberUpdatedState(1f - frac)
+    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        var last = 0L
+        while (true) withFrameNanos { n ->
+            if (last != 0L) phase.floatValue = (phase.floatValue + (n - last) / 1e9f * (3f + urgency * 9f)) % (2f * PI.toFloat() * 1000f)
+            last = n
+        }
+    }
     Canvas(Modifier.fillMaxWidth().height(16.dp).padding(top = 4.dp)) {
-        val urgency = 1f - frac
-        val amp = (1.5f + urgency * 4.5f) * density / 2f
-        val waves = 9f + urgency * 9f
-        val phase = if (still) 0.0 else t / 1e6 / (260 - urgency * 180)
+        val amp = (1.5f + urgency * 3.5f) * density / 2f
+        val wavelength = size.width / 12f
         val len = size.width * frac
         if (len < 2f) return@Canvas
         val p = Path()
         var x = 0f
-        p.moveTo(0f, size.height / 2)
+        p.moveTo(0f, size.height / 2 + sin(-phase.floatValue) * amp)
         while (x <= len) {
-            p.lineTo(x, size.height / 2 + sin((x / size.width) * waves * 2 * PI + phase).toFloat() * amp)
-            x += 3f
+            p.lineTo(x, size.height / 2 + sin(x / wavelength * 2f * PI.toFloat() - phase.floatValue) * amp)
+            x += 2f
         }
         drawPath(p, color, style = Stroke(3.5f * density / 1.5f, cap = StrokeCap.Round))
     }
@@ -276,7 +320,7 @@ private fun Squiggle(frac: Float, t: Long, color: Color) {
 
 /** A rubber stamp that thumps in. */
 @Composable
-private fun Stamp(text: String, font: FontFamily, ink: Color, modifier: Modifier = Modifier, size: TextUnit = 28.sp, tilt: Float = -12f) {
+internal fun Stamp(text: String, font: FontFamily, ink: Color, modifier: Modifier = Modifier, size: TextUnit = 28.sp, tilt: Float = -12f) {
     val still = rememberReducedMotion()
     val s = remember { Animatable(if (still) 1f else 2.6f) }
     val a = remember { Animatable(if (still) 1f else 0f) }
@@ -292,7 +336,7 @@ private fun Stamp(text: String, font: FontFamily, ink: Color, modifier: Modifier
 
 /** The announcer: the host character with a speech bubble that pops up. */
 @Composable
-private fun Announcer(quip: String, pose: Pose) {
+internal fun Announcer(quip: String, pose: Pose) {
     if (quip.isBlank()) return
     val still = rememberReducedMotion()
     val s = remember { Animatable(if (still) 1f else 0.3f) }
@@ -310,14 +354,14 @@ private fun Announcer(quip: String, pose: Pose) {
 
 /** Springs in, one after another. */
 @Composable
-private fun Modifier.popIn(i: Int, still: Boolean): Modifier {
+internal fun Modifier.popIn(i: Int, still: Boolean): Modifier {
     val p = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) { delay(i * 70L); p.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) }
     return this.graphicsLayer { val v = p.value; alpha = v.coerceIn(0f, 1f); scaleX = 0.85f + 0.15f * v; scaleY = scaleX; translationY = (1 - v) * 16 * density }
 }
 
 @Composable
-private fun Tile(
+internal fun Tile(
     i: Int, still: Boolean, enabled: Boolean, onClick: () -> Unit, border: Color, bg: Color, modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -469,7 +513,7 @@ private fun QuestionAndReveal(
 }
 
 @Composable
-private fun Modifier.flicker(still: Boolean): Modifier {
+internal fun Modifier.flicker(still: Boolean): Modifier {
     if (still) return this
     var t by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) withFrameNanos { t = it } }
@@ -478,7 +522,7 @@ private fun Modifier.flicker(still: Boolean): Modifier {
 
 /** A number that counts up to [to], slot-machine style. */
 @Composable
-private fun rememberCountUp(to: Int, ms: Int, from: Int = 0): Int {
+internal fun rememberCountUp(to: Int, ms: Int, from: Int = 0): Int {
     val still = rememberReducedMotion()
     val a = remember { Animatable(if (still) to.toFloat() else from.toFloat()) }
     LaunchedEffect(to) { a.animateTo(to.toFloat(), tween(ms, easing = FastOutSlowInEasing)) }
@@ -487,8 +531,12 @@ private fun rememberCountUp(to: Int, ms: Int, from: Int = 0): Int {
 
 /** Everyone as a character on a race track, as far along as their score; the scores count up as they run. */
 @Composable
-private fun Race(g: GameState, me: String, font: FontFamily, colorOf: (String) -> Color, big: Boolean) {
-    val rows = g.scores.entries.sortedByDescending { it.value }.take(if (big) 12 else 5)
+private fun Race(g: GameState, me: String, font: FontFamily, colorOf: (String) -> Color, big: Boolean) = Race(g.scores, g.names, me, font, colorOf, big)
+
+/** Everyone as a character on a race track, as far along as their score; the scores count up as they run. */
+@Composable
+internal fun Race(scores: Map<String, Int>, names: Map<String, String>, me: String, font: FontFamily, colorOf: (String) -> Color, big: Boolean) {
+    val rows = scores.entries.sortedByDescending { it.value }.take(if (big) 12 else 5)
     if (rows.isEmpty()) return
     val top = max(1, rows.first().value)
     val still = rememberReducedMotion()
@@ -513,7 +561,7 @@ private fun Race(g: GameState, me: String, font: FontFamily, colorOf: (String) -
                         Modifier.width(32.dp).align(Alignment.BottomStart).offset(x = track * (pts.toFloat() / top) * go.value),
                         hop = if (arrived && leader) 1 else 0, running = !arrived)
                 }
-                Text(g.names[id] ?: "?", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(names[id] ?: "?", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (id == me) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.widthIn(max = 90.dp).padding(horizontal = 6.dp))
                 Text("${(pts * go.value).toInt()}", fontFamily = font, fontSize = 18.sp, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
             }
@@ -613,7 +661,7 @@ internal class ConfettiState {
 }
 
 @Composable
-private fun Confetti(state: ConfettiState, modifier: Modifier) {
+internal fun Confetti(state: ConfettiState, modifier: Modifier) {
     if (rememberReducedMotion()) return
     state.bursts.toList().forEach { b ->
         key(b.first) {
