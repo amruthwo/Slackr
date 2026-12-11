@@ -246,7 +246,12 @@ function connect() {
       case 'chat': chatMsgs.set(m.msgId, m); renderChat(); break;
       case 'typing': if (m.nodeId) { typingAt[m.nodeId] = Date.now(); renderTyping(); } break;
       case 'burst': floatBurst(m.emoji); break;
-      case 'state': if (newer(m, state)) { dlog(`state ${m.epoch} playing=${m.playing} waiting=${m.waiting}`); setState(m); render(); } break;
+      case 'state': if (newer(m, state)) {
+        dlog(`state ${m.epoch} playing=${m.playing} waiting=${m.waiting}`);
+        const wasIdle = isIdle(state);
+        setState(m); render();
+        if (wasIdle !== isIdle(m) && tab === 'games') Games.render(); // Bingeo's "nothing's playing" note
+      } break;
       // A new host (after a takeover) counts versions from the start again, under a higher term.
       case 'playlist': if ((m.term || 0) > (playlist.term || 0) || ((m.term || 0) === (playlist.term || 0) && m.version > playlist.version)) { playlist = m; renderUpNext(); render(); } break;
       case 'dm': receiveDm(m); break;
@@ -591,6 +596,33 @@ $('#audio-stage').addEventListener('change', (e) => {
   if (e.target.id === 'as-rate') cmd('SET_RATE', { rate: Number(e.target.value) });
 });
 
+// Nothing on (a games night, or between videos): the stage folds into a slim bar and chat or the game gets the room.
+// As PlaybackState.idle and .finished in core: nothing cued, or Up next played to its end (paused on its last frame).
+const isFinished = (s) => !!s.itemId && !s.playing && !s.waiting && s.durationMs > 0 && s.anchorPositionMs >= s.durationMs;
+const isIdle = (s) => !s || (!s.itemId && !s.waiting) || isFinished(s);
+let idleKey = null;
+function renderIdle(idle, finished) {
+  document.body.classList.toggle('idle', idle);
+  const bar = $('#idle-bar');
+  bar.classList.toggle('hidden', !idle);
+  if (!idle) { idleKey = null; return; }
+  const n = playlist.items.filter((i) => !playlist.unavailable.includes(i.itemId)).length, can = canControl();
+  const key = `${n}|${can}|${finished}`;
+  if (key === idleKey) return;
+  idleKey = key;
+  const sub = finished ? `Chat and games carry on. ${playlist.items.length} in the list` : n && can ? `${playlist.items.length} in Up next` : n ? 'Waiting for a moderator to play something'
+    : 'Chat and games still work. Videos come from the Android app.';
+  bar.innerHTML = `<div class="idle-text"><b>${finished ? "That's the end of Up next" : 'Nothing playing'}</b><span>${esc(sub)}</span></div>
+    ${n && can ? `<button id="idle-play" class="primary small">${svg('play')}${finished ? 'Start over' : 'Play'}</button>` : ''}`;
+}
+$('#idle-bar').addEventListener('click', (e) => {
+  if (!e.target.closest('#idle-play')) return;
+  userStart();
+  // Start over from the top after the end; otherwise play what's queued.
+  const first = playlist.items.find((i) => !playlist.unavailable.includes(i.itemId));
+  if (state && isFinished(state) && first) cmd('PLAY_NOW', { itemId: first.itemId }); else cmd('PLAY');
+});
+
 // The lock screen, the notification shade and headphones: what's playing, and the party's buttons.
 let msKey = null;
 function mediaSessionUpdate(item, s) {
@@ -644,6 +676,7 @@ function render() {
   else msg.innerHTML = '';
   $('#start-btn').classList.toggle('hidden', started || link !== 'connected' || !s || !s.itemId);
   renderAudio(link === 'connected' && !unsupported ? item : null, s);
+  renderIdle(link === 'connected' && isIdle(s), !!s && isFinished(s));
   $('#start-btn').textContent = item && isAudio(item) ? 'Tap to listen' : 'Tap to watch';
   mediaSessionUpdate(link === 'connected' ? item : null, s);
 

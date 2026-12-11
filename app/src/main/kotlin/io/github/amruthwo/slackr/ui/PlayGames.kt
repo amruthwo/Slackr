@@ -300,6 +300,9 @@ private fun PlayLobby(c: PlayCtx, kind: String, mayStart: Boolean, onBack: () ->
             }
         }
     }
+    if (kind == PlayKind.BINGEO && c.party.state.collectAsState().value.idle)
+        Text("Nothing's playing yet: Bingeo is for marking what happens while you watch.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
     if (kind == PlayKind.CARDS) Text("Cards from Cards Against Humanity (cardsagainsthumanity.com), CC BY-NC-SA 4.0. Not connected with Cards Against Humanity LLC.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (kind == PlayKind.FIB) Text("Questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0.",

@@ -90,6 +90,20 @@ class SequencerTest {
         assertEquals(epochs.size, epochs.toSet().size)
     }
 
+    @Test fun idleWhenNothingIsOnOrUpNextIsDone() {
+        assertTrue(seq.state.idle) // nothing cued
+        seq.join("alice")
+        add("a", durationMs = 5_000)
+        assertFalse(seq.state.idle) // cued, paused at the start: the stage stays
+        seq.command("alice", Cmd(CmdAction.PLAY)); seq.ready("alice", "a")
+        assertFalse(seq.state.idle)
+        advance(1_500 + 5_100); seq.tick()
+        assertTrue(seq.state.finished)
+        assertTrue(seq.state.idle) // played to the end: chat and games get the screen
+        seq.command("alice", Cmd(CmdAction.PLAY_NOW, itemId = "a"))
+        assertFalse(seq.state.idle)
+    }
+
     @Test fun everyoneChangesSpeedTogether() {
         seq.join("alice")
         add("a", durationMs = 600_000); add("b")

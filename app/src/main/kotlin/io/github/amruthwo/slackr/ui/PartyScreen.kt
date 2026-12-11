@@ -158,7 +158,9 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     val roster by party.roster.collectAsState()
     // Keep the screen on while a video plays or a game is on, so the phone doesn't sleep mid-scene or mid-question.
     val playing = party.state.collectAsState().value.playing
-    val gameOn = party.game.collectAsState().value.running
+    val gameOn = party.game.collectAsState().value.running || party.play.collectAsState().value.running
+    // Nothing on (a games night, or between videos): the stage folds into a slim bar and chat or the game gets the room.
+    val idle = status == LinkStatus.CONNECTED && party.state.collectAsState().value.idle
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(view, playing || gameOn) {
         view.keepScreenOn = playing || gameOn
@@ -172,7 +174,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Landscape on a phone is full-screen video; a tablet keeps the side panel. Either can switch with the button.
     var fullPref by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val full = landscape && status != LinkStatus.REFUSED && (fullPref ?: (config.smallestScreenWidthDp < 600))
+    val full = landscape && status != LinkStatus.REFUSED && !idle && (fullPref ?: (config.smallestScreenWidthDp < 600))
     // The chat bubble, put away by dragging it onto the ✕, comes back the next time full screen starts.
     var chatAway by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(full) { if (full) chatAway = false }
@@ -196,6 +198,8 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
 
     fun leave() { Parties.leave(context); onLeft() }
     val pip by io.github.amruthwo.slackr.party.Pip.active.collectAsState()
+    // Someone asking to join: the host is asked wherever they are (video, full screen or nothing playing).
+    if (!pip) (party as? io.github.amruthwo.slackr.core.party.PartyHost)?.let { LobbyPrompt(it) }
 
     if (pip) {
         // Picture-in-picture: just the video (and the live reactions), no controls.
@@ -281,7 +285,13 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
         // Bingeo is played while watching: the video keeps its size.
         val watchAlong = party.play.collectAsState().value.let { it.running && it.kind == io.github.amruthwo.slackr.core.PlayKind.BINGEO }
         Box(Modifier.weight(1f)) {
-        if (landscape) {
+        if (idle) {
+            Column(Modifier.fillMaxSize()) {
+                // Up next and the Library have their own add buttons.
+                IdleBar(party, perms.canControl, onAdd = { tab = LIBRARY_TAB }.takeIf { tab != 1 && tab != LIBRARY_TAB })
+                Panel(party, tab, { tab = it }, Modifier.weight(1f).fillMaxWidth())
+            }
+        } else if (landscape) {
             // The panel gets a third of the width, but never less than fits a row (title, Play now, menu).
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 // Playing a game: the game gets the room, the video steps aside.
@@ -386,7 +396,6 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val showStats by Prefs.showStats.collectAsState()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    if (!pip) (party as? io.github.amruthwo.slackr.core.party.PartyHost)?.let { LobbyPrompt(it) }
     // Music and podcasts: cover art and names instead of a picture, and the controls stay up.
     val item = playlist.items.firstOrNull { it.itemId == state.itemId }
     val audio = item?.isAudio == true
@@ -1338,7 +1347,40 @@ private fun PeopleStrip(party: Party, unreadDm: Int, onOpen: () -> Unit) {
     }
 }
 
+private const val LIBRARY_TAB = 2
 private const val GAMES_TAB = 3
+
+/**
+ * The stage, folded away while nothing's on: what to do next (play what's queued, or add something), so a games
+ * night or a chat doesn't sit under an empty black box. It opens again as soon as something plays.
+ */
+@Composable
+private fun IdleBar(party: Party, canControl: Boolean, onAdd: (() -> Unit)?) {
+    val playlist by party.playlist.collectAsState()
+    val finished = party.state.collectAsState().value.finished
+    val queued = playlist.items.any { it.itemId !in playlist.unavailable }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyphs.Library, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(if (finished) "That's the end of Up next" else "Nothing playing", style = MaterialTheme.typography.titleSmall)
+                Text(when {
+                    finished -> "Chat and games carry on. ${playlist.items.size} in the list"
+                    queued && canControl -> "${playlist.items.size} in Up next"
+                    queued -> "Waiting for a moderator to play something"
+                    else -> "Chat and games still work"
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (queued && canControl) Button(onClick = {
+                // Start over from the top after the end; otherwise play what's queued.
+                if (finished) playlist.items.firstOrNull { it.itemId !in playlist.unavailable }?.let { Parties.command(CmdAction.PLAY_NOW, itemId = it.itemId) }
+                else Parties.command(CmdAction.PLAY)
+            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.height(40.dp)) {
+                Icon(Glyphs.Play, null, Modifier.size(20.dp)); Spacer(Modifier.width(4.dp)); Text(if (finished) "Start over" else "Play")
+            } else if (!queued && onAdd != null) OutlinedButton(onClick = onAdd, shapes = ButtonDefaults.shapes(), modifier = Modifier.height(40.dp)) { Text("Add something") }
+        }
+    }
+}
 
 /** The grip between the video and the panel: drag it to make the video bigger or smaller. */
 @Composable

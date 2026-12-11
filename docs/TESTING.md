@@ -272,3 +272,20 @@ On devices
 - [ ] The notification's Leave (End party for the host) button still works on Android 13+ and older.
 - [ ] An Ogg or Opus file offers "Convert for everyone" and the M4A copy plays on an iPhone.
 - [ ] iPhone browser: the song plays after "Tap to listen"; lock-screen info.
+
+## v0.1.5: games and chat without a video
+
+Automated
+- `SequencerTest.idleWhenNothingIsOnOrUpNextIsDone`: nothing cued, or the last item played to its end, counts as idle;
+  a cued item paused at the start doesn't.
+- `tools/webtest/idle_test.py`: after the last item ends, the stage folds away on a phone and a laptop (chat gets the
+  full width), the bar offers Start over, the games list gets the whole height, Bingeo notes nothing's playing, and
+  Start over plays Up next from the top with the stage back.
+- Screenshot 06-party-empty shows the bar.
+
+On devices
+- [ ] A new party with nothing queued: the bar, no black box; Add something opens the Library (not shown on Up next or Library).
+- [ ] Play a game with nothing queued; then add a video mid-game: the stage comes back (shrunk, as on the Games tab).
+- [ ] Let Up next run out: the stage folds away (and full screen ends in landscape); Start over plays from the top.
+- [ ] Landscape phone with nothing playing: no automatic full screen; chat and games use the width.
+- [ ] Hosting with nothing playing: someone asking to join still gets the prompt.

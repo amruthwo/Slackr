@@ -502,6 +502,7 @@ const Play = (() => {
       if (g.spicy) h += `<div class="g-lengths">${g.spicy.map((l, i) => `<button class="pill${i === o.spicy ? ' on' : ''}${i ? ' spicy' : ''}" data-pspicy="${i}">${esc(l)}</button>`).join('')}</div>`;
       h += `<button class="primary g-wide td-go" id="p-start">${p.gameId && p.kind === k && p.phase === 'OVER' ? 'Play again' : `Start ${esc(g.title.join(''))}`}</button>`;
     }
+    if (k === 'bingeo' && typeof isIdle === 'function' && isIdle(state)) h += '<p class="muted small" style="text-align:center">Nothing\'s playing yet: Bingeo is for marking what happens while you watch.</p>';
     if (k === 'cards') h += '<p class="muted small">Cards from <a href="https://cardsagainsthumanity.com" target="_blank" rel="noopener">Cards Against Humanity</a>, CC BY-NC-SA 4.0. Not connected with Cards Against Humanity LLC.</p>';
     if (k === 'fib') h += '<p class="muted small">Questions from the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, CC BY-SA 4.0.</p>';
     box.innerHTML = h;

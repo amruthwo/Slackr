@@ -117,6 +117,12 @@ data class PlaybackState(
         return if (durationMs > 0) minOf(pos, durationMs) else pos
     }
 
+    /** The last item played to its end and the party stopped there (what's left on screen is its final frame). */
+    val finished: Boolean get() = itemId != null && !playing && !waiting && durationMs > 0 && anchorPositionMs >= durationMs
+
+    /** Nothing on: nothing cued, or Up next played to its end. Chat and games get the screen. */
+    val idle: Boolean get() = (itemId == null && !waiting) || finished
+
     fun isNewerThan(other: PlaybackState?): Boolean =
         other == null || term > other.term || (term == other.term && epoch > other.epoch)
 }

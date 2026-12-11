@@ -70,6 +70,8 @@ during them) there are eight party games, from trivia to drawing to movie bingo.
 - **Your sound, your call:** a mute button that only mutes you. Slackr also goes quiet by itself on your phone
   during a call, when another app starts playing (music in the car) or when headphones come out; the party plays on.
 - **Games get the room:** on the Games tab the video shrinks; drag the grip under the video to size it yourself.
+- **No video needed:** with nothing playing (a games night, or after Up next runs out) the video area folds into a slim
+  bar with Play or Start over, and chat and games get the whole screen.
 - **Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
   every party and tap to add to Up next.
 - **A welcome tour**, which you can replay from Settings.

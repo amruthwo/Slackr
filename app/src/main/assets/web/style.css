@@ -488,6 +488,17 @@ body.gaming #stage { max-height: 26vh; }
   body.gaming #panel { width: max(420px, 50%); }
 }
 
+/* Nothing playing: the stage folds away into a slim bar at the top of the panel. */
+body.idle #stage { display: none; }
+@media (orientation: landscape) and (min-width: 640px) { body.idle #panel { width: auto; flex: 1; border-left: 0; } }
+.idle-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 16px; background: var(--surface-hi); min-height: 52px; flex: none; }
+.idle-bar.hidden { display: none; }
+.idle-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.idle-text b { font-size: 14px; }
+.idle-text span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#idle-play { margin-top: 0; display: inline-flex; align-items: center; gap: 4px; padding: 8px 16px; }
+#idle-play svg { width: 18px; height: 18px; fill: currentColor; }
+
 /* Asking to join from the bare address. */
 .knock { max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .knock p { margin: 0; }
