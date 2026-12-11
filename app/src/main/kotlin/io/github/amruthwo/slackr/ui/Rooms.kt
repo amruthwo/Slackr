@@ -48,9 +48,11 @@ internal fun YourRooms(me: Profile, modifier: Modifier = Modifier) {
     var pending by remember { mutableStateOf<Mesh?>(null) }
     var forgetting by remember { mutableStateOf<Mesh?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // Looks for the party nearby first (it may still be going without this phone), then reopens or rejoins.
+    var looking by remember { mutableStateOf<String?>(null) }
     fun open(m: Mesh) {
-        if (m.ownerNodeId == me.nodeId) Parties.host(context, m.name, hotspot = m.wifi != null, reopen = m)
-        else Parties.rejoin(context, m)
+        if (looking != null) return
+        Parties.open(context, m) { on -> looking = if (on) m.meshId else null }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val m = pending ?: return@rememberLauncherForActivityResult
@@ -82,10 +84,11 @@ internal fun YourRooms(me: Profile, modifier: Modifier = Modifier) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(m.name.ifBlank { "A watch party" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (mine) (if (m.wifi != null) "Your hotspot" else "On your Wi-Fi") else "Joined") + whenText,
+                    Text((if (m.handedTo != null) "${m.handedTo!!.name} took over" else if (mine) (if (m.wifi != null) "Your hotspot" else "On your Wi-Fi") else "Joined") + whenText,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (mine) "Reopen" else "Rejoin", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                if (looking == m.meshId) Text("Looking nearby…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                else Text(if (mine && m.handedTo == null) "Reopen" else "Rejoin", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

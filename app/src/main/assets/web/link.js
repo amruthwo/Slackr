@@ -112,6 +112,38 @@ const SlackrLink = (() => {
     },
   };
 
-  return { initiate, mediaToken, meshKeyBytes, hmac, hkdf, nonce, b64, unb64, WRONG_PARTY, dm };
+  /**
+   * "Ask to join" for a browser without an invite (core/crypto/Knock.kt is the other side; the host's WebSocket
+   * takes a knock in place of the link handshake):
+   *   guest → host  knock { e: eG, profile }
+   *   host → guest  knockAck { e: eH }           both show code(eG, eH): two emoji to compare
+   *   host → guest  admit { box } | deny { reason }   box = secretbox(Admission, nonce 0, HKDF(X25519, "slackr knock", eG|eH))
+   * [onCode](emoji) once the host answers; [onAdmit]({ meshId, meshKey, name }) or [onDeny](reason). Returns a way to give up.
+   */
+  const KNOCK_EMOJI = ["🦊", "🐙", "🦒", "🐢", "🦉", "🐝", "🦀", "🐳", "🦜", "🐌", "🦔", "🐧", "🦩", "🐞", "🦕", "🐿️", "🍉", "🍋", "🍇", "🍒", "🥑", "🌽", "🥕", "🍄", "🌶️", "🍩", "🧁", "🍪", "🥨", "🧀", "🍕", "🌮", "⚽", "🎸", "🎲", "🪁", "🎈", "🧩", "🛼", "🏓", "🚲", "🚀", "⛵", "🚂", "🛸", "🎺", "🥁", "🪀", "🌵", "🌻", "🌙", "⭐", "🔥", "🌈", "❄️", "⚡", "🍀", "🌊", "⛄", "🌋", "💎", "🔔", "🎁", "🧲"];
+  function knock(url, profile, { onCode, onAdmit, onDeny }, eph = nacl.box.keyPair()) {
+    const ws = new WebSocket(url);
+    let eH = null, done = false;
+    const finish = (f, v) => { if (done) return; done = true; try { ws.close(); } catch (e) { /* gone */ } f(v); };
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'knock', v: 1, e: b64(eph.publicKey), profile }));
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.t === 'knockAck') {
+        eH = unb64(m.e);
+        if (!eH || eH.length !== 32) return finish(onDeny, "That isn't a party.");
+        const h = hmac(enc.encode('slackr knock code'), eph.publicKey, eH);
+        onCode(KNOCK_EMOJI[h[0] & 63] + KNOCK_EMOJI[h[1] & 63]);
+      } else if (m.t === 'admit' && eH) {
+        const key = hkdf(nacl.scalarMult(eph.secretKey, eH), enc.encode('slackr knock'), cat(eph.publicKey, eH), 32);
+        const plain = nacl.secretbox.open(unb64(m.box) || new Uint8Array(0), new Uint8Array(24), key);
+        if (!plain) return finish(onDeny, 'The answer was damaged. Try again.');
+        finish(onAdmit, JSON.parse(dec.decode(plain)));
+      } else if (m.t === 'deny') finish(onDeny, m.reason || 'The host said no.');
+    };
+    ws.onclose = () => finish(onDeny, eH ? 'Lost the host before they answered. Try again.' : "Couldn't reach the party.");
+    return () => finish(() => {});
+  }
+
+  return { initiate, mediaToken, meshKeyBytes, hmac, hkdf, nonce, b64, unb64, WRONG_PARTY, dm, knock, KNOCK_EMOJI };
 })();
 if (typeof module !== 'undefined') module.exports = SlackrLink;

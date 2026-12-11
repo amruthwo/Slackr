@@ -243,6 +243,15 @@ class PartyHost(
      * Leaving without ending the party: tells everyone [heir] takes over now. Returns false if there's nobody to hand
      * over to. Stop this host shortly after (the message needs a moment to go).
      */
+    /**
+     * Another copy of this party is running on the same network and this one gives way: everyone here reconnects to
+     * that host (the caller then joins it too). See [io.github.amruthwo.slackr.core.Moved].
+     */
+    fun moveEveryone(address: String, peerPort: Int, httpPort: Int) {
+        note("This party is joining up with the other copy of it on this network.")
+        broadcast(io.github.amruthwo.slackr.core.Moved(address, peerPort, httpPort))
+    }
+
     fun handOver(): Boolean {
         val h = heir ?: return false
         broadcast(io.github.amruthwo.slackr.core.Handover(h.nodeId, term))
@@ -314,7 +323,8 @@ class PartyHost(
     )
     private val beacons = BeaconSender({
         LanBeacon(meshId = meshValue.meshId, name = meshValue.name, hostName = _me.value.name,
-            hostEmoji = _me.value.emoji, people = sessions.size + 1, peerPort = ports.peer, httpPort = http.boundPort)
+            hostEmoji = _me.value.emoji, people = sessions.size + 1, peerPort = ports.peer, httpPort = http.boundPort,
+            host = true, hostNodeId = _me.value.nodeId)
     })
 
     init {

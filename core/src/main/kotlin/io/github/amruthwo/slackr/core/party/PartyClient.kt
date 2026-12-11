@@ -284,6 +284,11 @@ class PartyClient(
     @Volatile private var hostTerm = 0L
     /** The host said it's leaving and this phone takes over. */
     @Volatile private var handoverTo: String? = null
+    /**
+     * Videos this phone contributed to a copy of the party that merged into this one (see [io.github.amruthwo.slackr.core.Moved]):
+     * added again once the new host's playlist arrives, unless it has them already.
+     */
+    @Volatile var carry: List<io.github.amruthwo.slackr.core.Item> = emptyList()
     /** When the host was last heard from (this phone's clock); 0 = not yet. */
     @Volatile private var lastHeardNs = 0L
     /** The offset to mesh time as last known, kept for taking over after the link has gone. */
@@ -461,6 +466,16 @@ class PartyClient(
                 is io.github.amruthwo.slackr.core.GameState -> if (msg.version > lastGameVersion) { lastGameVersion = msg.version; _game.value = msg }
                 // The host is about to leave on purpose: once it's gone, whoever it named takes over at once.
                 is io.github.amruthwo.slackr.core.Handover -> handoverTo = msg.heir
+                // Merging into another copy of the party: bring along what this phone added, and go to that host.
+                is io.github.amruthwo.slackr.core.Moved -> {
+                    val mine = _me.value.nodeId
+                    carry = carry + _playlist.value.items.filter { it.contributor.nodeId == mine }
+                    pending = null
+                    parentHost = msg.address
+                    hostPorts = NodePorts(msg.peerPort, msg.httpPort)
+                    platform.log("party moved to ${msg.address}")
+                    return
+                }
                 is Refuse -> {
                     _problem.value = msg.reason
                     _status.value = LinkStatus.REFUSED
@@ -473,6 +488,12 @@ class PartyClient(
                 is PlaylistState -> if (msg.version > lastPlaylistVersion) {
                     lastPlaylistVersion = msg.version
                     _playlist.value = msg
+                    val bring = carry
+                    if (bring.isNotEmpty()) {
+                        carry = emptyList()
+                        val have = msg.items.map { it.contentHash }.toSet()
+                        bring.filter { it.contentHash !in have }.distinctBy { it.contentHash }.forEach(::contribute)
+                    }
                 }
                 is ChatHistory -> _chat.value = mirror.reset(msg.messages)
                 is ChatMsg -> _chat.value = mirror.apply(msg)

@@ -183,6 +183,42 @@ class PartyTest {
         waitFor("carol connected") { c.status.value == LinkStatus.CONNECTED }
     }
 
+    /** Two copies of one party (someone reopened it while it was still going) merge: the smaller moves to the bigger. */
+    @Test fun twoCopiesMerge() {
+        val mesh = Mesh.create("Friday Films", "host", 0)
+        val bigPorts = NodePorts(freePort(), freePort())
+        val smallPorts = NodePorts(freePort(), freePort())
+        val big = PartyHost(FakePlatform(0), profile("Spicy Walrus"), mesh, bigPorts, announce = false)
+        val small = PartyHost(FakePlatform(0), profile("Synergy Llama"), mesh, smallPorts, announce = false)
+        big.start(); toStop += big::stop
+        small.start(); toStop += small::stop
+        fun join(name: String, at: NodePorts) =
+            PartyClient(FakePlatform(0), profile(name), "127.0.0.1", at, NodePorts(freePort(), freePort()), mesh.meshId, mesh.meshKey)
+                .also { it.start(); toStop += it::stop }
+        val ana = join("Ana", bigPorts)
+        val ben = join("Ben", bigPorts)
+        val cam = join("Cam", smallPorts)
+        waitFor("both copies") { big.roster.value.size == 3 && small.roster.value.size == 2 }
+
+        // Each copy has its own videos: one is in both, one only in the small copy (Cam's).
+        ana.contribute(Item("a1", "hash-a", "Demo Day", 60_000, 1_000, contributor = Contributor("", "")))
+        waitFor("big playlist") { big.playlist.value.items.size == 1 }
+        cam.contribute(Item("c1", "hash-a", "Demo Day", 60_000, 1_000, contributor = Contributor("", "")))
+        cam.contribute(Item("c2", "hash-c", "Bloopers", 30_000, 1_000, contributor = Contributor("", "")))
+        waitFor("small playlist") { small.playlist.value.items.size == 2 && cam.playlist.value.items.size == 2 }
+
+        // The small copy gives way: Cam reconnects to the big host and brings only what it hasn't got.
+        val linksBefore = cam.linkCount
+        small.moveEveryone("127.0.0.1", bigPorts.peer, bigPorts.http)
+        waitFor("Cam moved", 10_000) { cam.linkCount > linksBefore && cam.status.value == LinkStatus.CONNECTED && big.roster.value.size == 4 }
+        waitFor("Cam's video added", 10_000) { big.playlist.value.items.size == 2 }
+        val added = big.playlist.value.items.last()
+        assertEquals("hash-c", added.contentHash)
+        assertEquals(cam.me.value.nodeId, added.contributor.nodeId)
+        assertEquals("a1", big.playlist.value.items.first().itemId) // the bigger copy's playlist and order stay
+        waitFor("everyone agrees") { ana.playlist.value.items.size == 2 && cam.playlist.value.items.size == 2 }
+    }
+
     @Test fun watchPartyOverLocalhost() {
         val hostPorts = NodePorts(freePort(), freePort())
         val mesh = Mesh.create("Test party", "host", 0)

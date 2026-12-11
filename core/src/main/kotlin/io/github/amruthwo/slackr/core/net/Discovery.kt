@@ -27,6 +27,9 @@ data class LanBeacon(
     val people: Int,
     val peerPort: Int = Ports.PEER,
     val httpPort: Int = Ports.HTTP,
+    /** Sent by the party's host (not a phone extending it): two hosts of one party hearing each other merge. */
+    val host: Boolean = false,
+    val hostNodeId: String = "",
 )
 
 /** A party heard on this network. */

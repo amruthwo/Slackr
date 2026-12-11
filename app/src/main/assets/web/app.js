@@ -15,6 +15,8 @@ const ICON = {
   play: 'M8 5v14l11-7z',
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   next: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+  volume: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+  volumeOff: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z',
   fullscreen: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
   fullscreenExit: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
   prev: 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
@@ -230,6 +232,13 @@ function connect() {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
       case 'welcome': link = 'connected'; refusal = null; mesh = m.mesh; reportStats(); render(); break;
       case 'refuse': link = 'refused'; refusal = m.reason; render(); break;
+      // This copy of the party is joining up with another copy on the same network: go to that host's page,
+      // carrying the invite (and who we are) in the address, as a home-screen app would.
+      case 'moved': {
+        const q = (location.search || '').replace(/^\?/, '') || (location.hash || '').replace(/^#/, '');
+        location.replace(`http://${m.address}:${m.httpPort}/?${q}#${q}`);
+        break;
+      }
       case 'chatHistory': chatMsgs = new Map(m.messages.map((x) => [x.msgId, x])); if (chatSeen < 0) chatSeen = lastSeq(); renderChat(); break;
       case 'chat': chatMsgs.set(m.msgId, m); renderChat(); break;
       case 'typing': if (m.nodeId) { typingAt[m.nodeId] = Date.now(); renderTyping(); } break;
@@ -527,13 +536,15 @@ function render() {
   const people = roster.length;
   st.className = link === 'connected' ? 'live' : link === 'refused' ? 'bad' : 'muted';
   st.textContent = link === 'connected' ? `Live · ${people} ${people === 1 ? 'person' : 'people'}` :
-    link === 'refused' ? "Couldn't join" : link === 'reconnecting' ? 'Reconnecting…' : link === 'held' ? 'Waiting to be let in…' : 'Connecting…';
+    link === 'refused' ? "Couldn't join" : link === 'knock' ? (knocking.code ? 'Waiting to be let in…' : 'Not in the party yet') : link === 'reconnecting' ? 'Reconnecting…' : link === 'held' ? 'Waiting to be let in…' : 'Connecting…';
   if (profile) $('#me-btn').innerHTML = avatar(profile);
 
   const s = state;
   const msg = $('#stage-msg');
   const item = s && s.itemId ? itemById(s.itemId) : null;
+  document.body.classList.toggle('outside', link === 'knock'); // not in yet: just the asking, full page
   if (link === 'refused') msg.innerHTML = esc(refusal || "The host didn't let this browser join.");
+  else if (link === 'knock') msg.innerHTML = knockHtml();
   else if (link !== 'connected') msg.innerHTML = `<div><div class="spinner"></div>${link === 'reconnecting' ? 'Lost the host. Trying again…' : link === 'held' ? 'Waiting for the host to let you in…' : 'Joining…'}</div>`;
   else if (!s || !s.itemId) msg.innerHTML = playlist.items.length ? 'Nothing playing. Pick something from Up next.' : 'Nothing playing yet.<br>Add videos from the app on an Android phone.';
   else if (unsupported) msg.innerHTML = `This browser can't play this video (${esc(unsupported)}).<br>Ask whoever added it to convert it for everyone.`;
@@ -808,6 +819,21 @@ const canStageFs = !!(document.fullscreenEnabled || document.webkitFullscreenEna
 const canVideoFs = !canStageFs && !!video.webkitEnterFullscreen;
 let nativeFs = false;
 const inStageFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+// Your own sound only: the party keeps playing, in sync, for everyone (you included).
+let selfMuted = false;
+function renderMute() {
+  const off = selfMuted || video.muted;
+  $('#mute-btn').innerHTML = svg(off ? 'volumeOff' : 'volume');
+  $('#mute-btn').setAttribute('aria-label', off ? 'Unmute (just you)' : 'Mute (just you)');
+}
+$('#mute-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  selfMuted = !(selfMuted || video.muted);
+  video.muted = selfMuted;
+  renderMute(); showControls();
+});
+video.addEventListener('volumechange', renderMute);
+renderMute();
 function renderFs() { $('#fs-btn').innerHTML = svg(inStageFs() ? 'fullscreenExit' : 'fullscreen'); $('#fs-btn').classList.toggle('hidden', !canStageFs && !canVideoFs); }
 $('#fs-btn').addEventListener('click', (e) => {
   e.stopPropagation(); userStart();
@@ -851,6 +877,7 @@ function showTab(name) {
   $('#tab-next').classList.toggle('hidden', tab !== 'next');
   $('#tab-people-wrap').classList.toggle('hidden', tab !== 'people');
   $('#tab-games').classList.toggle('hidden', tab !== 'games');
+  document.body.classList.toggle('gaming', tab === 'games'); // the video steps aside for the game (style.css)
   if (tab === 'games') Games.render();
   if (tab === 'chat') { chatSeen = lastSeq(); scrollChat(true); }
   renderUnread();
@@ -1224,7 +1251,8 @@ $('#profile-form').addEventListener('submit', () => {
   profile = draft;
   store.set('profile', profile);
   carryIdentity();
-  if (firstTime) { userStart(); connect(); } else { send({ t: 'profile', profile: myProfile() }); setStats($('#pf-stats').checked); showBursts = $('#pf-bursts').checked; store.set('bursts', showBursts); }
+  if (firstTime && !invite.k) askToJoin();
+  else if (firstTime) { userStart(); connect(); } else { send({ t: 'profile', profile: myProfile() }); setStats($('#pf-stats').checked); showBursts = $('#pf-bursts').checked; store.set('bursts', showBursts); }
   render();
 });
 $('#profile-dlg').addEventListener('cancel', (e) => { if (!profile) e.preventDefault(); });
@@ -1236,13 +1264,42 @@ if (IS_IOS && !navigator.standalone && !store.get('a2hsShown', false)) {
   $('#a2hs-close').addEventListener('click', () => { $('#a2hs').classList.add('hidden'); store.set('a2hsShown', true); });
 }
 
+// ------------------------------------------------------------------ ask to join (no invite)
+// Typed the party's address, or opened an old shortcut: knock, compare two emoji with the host, and once they let
+// us in, open the party with the key they sent (sealed to this browser), as if the QR code had been scanned.
+const knocking = { state: 'idle', code: null, reason: null, cancel: null };
+function knockHtml() {
+  if (knocking.state === 'asking') return '<div><div class="spinner"></div>Asking the host…</div>';
+  if (knocking.state === 'code') return `<div class="knock">Ask the host to check their phone. They should see these two:<div class="knock-code">${esc(knocking.code)}</div>` +
+    'If they match, they can let you in.<br><button class="text-btn" data-knock="cancel">Cancel</button></div>';
+  const why = knocking.state === 'denied' ? `<p>${esc(knocking.reason)}</p>` : '<p>To join this watch party, ask the host to let you in. ' +
+    "Or scan the party's web code with your camera.</p>";
+  return `<div class="knock">${why}<button class="primary" data-knock="ask">${knocking.state === 'denied' ? 'Ask again' : 'Ask to join'}</button></div>`;
+}
+function askToJoin() {
+  if (!profile) { openProfile(true); return; } // a name and face for the host to see first
+  knocking.state = 'asking'; knocking.code = null; render();
+  knocking.cancel = SlackrLink.knock(`ws://${location.host}/ws`, myProfile(), {
+    onCode: (c) => { knocking.state = 'code'; knocking.code = c; render(); },
+    onAdmit: (a) => {
+      const q = `m=${encodeURIComponent(a.meshId)}&k=${encodeURIComponent(a.meshKey)}`;
+      location.replace(`${location.pathname}?${q}#${q}`);
+    },
+    onDeny: (reason) => { knocking.state = 'denied'; knocking.reason = reason; knocking.code = null; render(); },
+  });
+}
+$('#stage-msg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-knock]'); if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.knock === 'ask') askToJoin();
+  else { if (knocking.cancel) knocking.cancel(); knocking.state = 'idle'; knocking.code = null; render(); }
+});
+
 // ------------------------------------------------------------------ start
 renderUpNext(); renderPeople(); render();
 if (!invite.k) {
-  // Opened without a party (an old home-screen shortcut, or the bare address): say how to get in.
-  link = 'refused';
-  refusal = "This page doesn't know which party to join. Scan the party's web code with your camera to open it. " +
-    "On an iPhone, you can then add that page to your Home Screen.";
+  // Opened without a party (the bare address, or an old home-screen shortcut): ask the host to let us in.
+  link = 'knock';
   render();
 } else if (profile) {
   // Browsers need a tap before they play sound, so returning visitors see "Tap to watch" over the video.

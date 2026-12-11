@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import android.content.Context
@@ -173,6 +174,12 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     var turned by rememberSaveable { mutableStateOf(false) }
     fun unturn() { if (turned) { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; turned = false } }
     LaunchedEffect(landscape) { if (!landscape) fullPref = null }
+    // The panel's tab (Chat, Up next, Library, Games): starts on Up next while nothing's queued, else on Chat.
+    var tab by rememberSaveable { mutableIntStateOf(if (party.playlist.value.items.isEmpty()) 1 else 0) }
+    // The video's share of the screen when someone has dragged it, while watching and while playing a game.
+    var watchSplit by rememberSaveable { mutableStateOf<Float?>(null) }
+    var gamesSplit by rememberSaveable { mutableStateOf<Float?>(null) }
+    var resizing by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { unturn() } }
     fun exitFull() { fullPref = false; unturn() }
     fun enterFull() {
@@ -268,29 +275,49 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
         if (landscape) {
             // The panel gets a third of the width, but never less than fits a row (title, Play now, menu).
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                val panel = maxOf(340.dp, maxWidth * 0.32f)
+                // Playing a game: the game gets the room, the video steps aside.
+                val panel by androidx.compose.animation.core.animateDpAsState(
+                    if (tab == GAMES_TAB) maxOf(420.dp, maxWidth * 0.5f) else maxOf(340.dp, maxWidth * 0.32f), label = "panel")
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
                         Stage(party, full = false, onFullScreen = ::enterFull)
                     }
-                    Panel(party, Modifier.width(panel).fillMaxHeight())
+                    Panel(party, tab, { tab = it }, Modifier.width(panel).fillMaxHeight())
                 }
             }
         } else {
-            // The video box follows the video's shape (a tall video gets up to 60% of the screen) and makes room
-            // for the keyboard while someone's typing.
+            // The video box follows the video's shape (a tall video gets up to 60% of the screen), makes room for
+            // the keyboard while someone's typing, and shrinks while a game is on. Dragging the handle under it sets
+            // the size (one for games, one for the rest), until the party ends.
             val videoSize by (Parties.player?.videoSize ?: remember { kotlinx.coroutines.flow.MutableStateFlow(androidx.media3.common.VideoSize.UNKNOWN) }).collectAsState()
             val aspect = if (videoSize.width > 0 && videoSize.height > 0) videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height else 16f / 9f
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             val typing = WindowInsets.isImeVisible
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 val natural = maxWidth / maxOf(aspect, 0.5f)
-                val cap = if (typing) maxHeight * 0.3f else maxHeight * 0.6f
-                val target = minOf(natural, cap)
-                val h by androidx.compose.animation.core.animateDpAsState(target, label = "video height")
+                val games = tab == GAMES_TAB
+                val chosen = if (games) gamesSplit else watchSplit
+                val target = when {
+                    typing -> minOf(natural, maxHeight * 0.3f)
+                    chosen != null -> maxHeight * chosen
+                    games -> minOf(natural, maxHeight * 0.26f)
+                    else -> minOf(natural, maxHeight * 0.6f)
+                }
+                val animated by androidx.compose.animation.core.animateDpAsState(target, label = "video height")
+                val h = if (resizing) target else animated
+                val maxH = maxHeight
+                val total = with(androidx.compose.ui.platform.LocalDensity.current) { maxH.toPx() }
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().height(h).background(Color.Black)) { Stage(party, full = false, onFullScreen = ::enterFull) }
-                    Panel(party, Modifier.weight(1f).fillMaxWidth())
+                    SplitHandle(
+                        onDrag = { dy ->
+                            val now = (if (games) gamesSplit else watchSplit) ?: (h.value / maxH.value)
+                            val next = (now + dy / total).coerceIn(0.14f, 0.72f)
+                            if (games) gamesSplit = next else watchSplit = next
+                        },
+                        onDragging = { resizing = it },
+                    )
+                    Panel(party, tab, { tab = it }, Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
@@ -432,6 +459,19 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
                 onJumpBack = { m -> Parties.command(CmdAction.SEEK, positionMs = m.positionMs); jump.used(); mark = null },
                 onTouch = { lastTouch = System.currentTimeMillis() }, full = full, onFullScreen = onFullScreen)
         }
+        // Why it's silent, when the phone muted itself (a call, music in the car, headphones out): tap for sound.
+        val quiet by io.github.amruthwo.slackr.party.LocalAudio.quiet.collectAsState()
+        val ctx = LocalContext.current
+        quiet?.takeIf { state.itemId != null && !pip }?.let { why ->
+            Surface(onClick = { io.github.amruthwo.slackr.party.LocalAudio.setMuted(ctx, false) }, shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.6f), contentColor = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyphs.VolumeOff, null, Modifier.size(18.dp))
+                    Text("$why · Tap for sound", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
         BurstLayer(party)
         if (showStats && player != null) StatsOverlay(party, player.stats.collectAsState().value, Modifier.align(Alignment.TopStart).padding(8.dp))
     }
@@ -466,6 +506,14 @@ private fun Controls(
                 onClick = { onTouch(); Parties.command(CmdAction.NEXT) }, colors = white, modifier = Modifier.size(36.dp),
                 enabled = perms.canControl && (playlist.currentIndex < playlist.items.size - 1 || playlist.loop),
             ) { Icon(Glyphs.Next, "Next", Modifier.size(22.dp)) }
+            // Your own sound only: everyone else keeps theirs, and the video keeps going.
+            val context = LocalContext.current
+            val selfMuted by io.github.amruthwo.slackr.party.LocalAudio.muted.collectAsState()
+            val quiet by io.github.amruthwo.slackr.party.LocalAudio.quiet.collectAsState()
+            val silent = selfMuted || quiet != null
+            IconButton(onClick = { onTouch(); io.github.amruthwo.slackr.party.LocalAudio.toggle(context) }, colors = white, modifier = Modifier.size(36.dp)) {
+                Icon(if (silent) Glyphs.VolumeOff else Glyphs.Volume, if (silent) "Unmute (just you)" else "Mute (just you)", Modifier.size(22.dp))
+            }
             val shown = dragging?.let { (it * s.durationMs).toLong() } ?: pos
             Text(fmt(shown), color = Color.White, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -604,10 +652,9 @@ internal fun meshOrder(roster: List<io.github.amruthwo.slackr.core.Member>): Lis
 // ------------------------------------------------------------------ Up next and People
 
 @Composable
-private fun Panel(party: Party, modifier: Modifier) {
+private fun Panel(party: Party, tab: Int, onTab: (Int) -> Unit, modifier: Modifier) {
     // Chat (with the people in it) · Up next · Library · Games, one brand color each. Starts on Up next while
     // nothing's queued, else on Chat.
-    var tab by rememberSaveable { mutableIntStateOf(if (party.playlist.value.items.isEmpty()) 1 else 0) }
     val chat by party.chat.collectAsState()
     val me by party.me.collectAsState()
     var seen by rememberSaveable { mutableLongStateOf(-1L) }
@@ -631,7 +678,7 @@ private fun Panel(party: Party, modifier: Modifier) {
                 TabEntry(Glyphs.Library, "Library", BrandColors.Yellow),
                 TabEntry(Glyphs.Gamepad, "Games", BrandColors.Green, if (gameWaits && tab != 3) "" else null),
             ),
-            selected = tab, onSelect = { tab = it },
+            selected = tab, onSelect = onTab,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         )
         when (tab) {
@@ -639,7 +686,7 @@ private fun Panel(party: Party, modifier: Modifier) {
                 PeopleStrip(party, unreadDm, onOpen = { showPeople = true })
                 ChatTab(party, Modifier.weight(1f))
             }
-            1 -> UpNext(party, adder, onLibrary = { tab = 2 })
+            1 -> UpNext(party, adder, onLibrary = { onTab(2) })
             2 -> LibraryTab(adder, suggest = !rememberPerms(party).addsDirectly)
             else -> GamesTab(party, Modifier.weight(1f))
         }
@@ -1099,7 +1146,7 @@ private fun LobbyPrompt(host: io.github.amruthwo.slackr.core.party.PartyHost) {
     AlertDialog(
         onDismissRequest = {},
         icon = { Avatar(g.profile.emoji, g.profile.color, null, AvatarSmall) },
-        title = { Text("${g.profile.name} asks to join") },
+        title = { Text(if (g.web) "${g.profile.name} asks to join from a browser" else "${g.profile.name} asks to join") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 if (g.code.isEmpty()) Text("They have the invite. \"Approve new joiners\" is on, so they wait here until you let them in.",
@@ -1165,5 +1212,22 @@ private fun PeopleStrip(party: Party, unreadDm: Int, onOpen: () -> Unit) {
             Text("People", style = MaterialTheme.typography.labelLarge, color = BrandColors.Blue)
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BrandColors.Blue, modifier = Modifier.size(20.dp))
         }
+    }
+}
+
+private const val GAMES_TAB = 3
+
+/** The grip between the video and the panel: drag it to make the video bigger or smaller. */
+@Composable
+private fun SplitHandle(onDrag: (Float) -> Unit, onDragging: (Boolean) -> Unit) {
+    val state = androidx.compose.foundation.gestures.rememberDraggableState(onDrag)
+    Box(
+        Modifier.fillMaxWidth().height(14.dp)
+            .draggable(state, androidx.compose.foundation.gestures.Orientation.Vertical,
+                onDragStarted = { onDragging(true) }, onDragStopped = { onDragging(false) })
+            .semantics { contentDescription = "Resize the video" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
     }
 }

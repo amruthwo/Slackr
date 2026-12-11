@@ -23,6 +23,8 @@ data class Mesh(
     val host: String? = null,
     /** Wall-clock ms, last time this phone was in it. */
     val lastUsed: Long = 0,
+    /** Hosted here, then handed over as this phone left: who took over, to find the party again through them. */
+    val handedTo: Heir? = null,
 ) {
     val info get() = MeshInfo(meshId, name)
 

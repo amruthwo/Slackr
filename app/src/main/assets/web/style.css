@@ -443,3 +443,22 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .primary, .send, .text-btn, .ctl { transition: transform .25s cubic-bezier(.3,1.8,.5,1), border-radius .25s; }
 .primary:active, .send:active { transform: scale(.92); border-radius: 14px; }
 .send { background: #36c5f0; }
+
+/* Playing a game: the video shrinks so the game gets the room (portrait), or the panel widens (landscape). */
+#stage { transition: max-height .35s ease; }
+body.gaming #stage { max-height: 26vh; }
+#panel { transition: width .35s ease; }
+@media (orientation: landscape) and (min-width: 640px) {
+  body.gaming #stage { max-height: none; }
+  body.gaming #panel { width: max(420px, 50%); }
+}
+
+/* Asking to join from the bare address. */
+.knock { max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.knock p { margin: 0; }
+.knock .primary { padding: 12px 28px; pointer-events: auto; }
+.knock .text-btn { pointer-events: auto; color: #7fd0ff; }
+.knock-code { font-size: 56px; line-height: 1.1; letter-spacing: 8px; margin: 6px 0; }
+body.outside #stage { aspect-ratio: auto; max-height: none; flex: 1; }
+body.outside #panel, body.outside .controls, body.outside #controls { display: none; }
+body.outside .stage-msg { background: radial-gradient(circle at 50% 35%, #12394a, #000 70%); }

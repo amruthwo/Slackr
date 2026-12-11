@@ -102,7 +102,9 @@ fun main(args: Array<String>) {
             lines.drop(done).filter { it.isNotBlank() }.forEach { line ->
                 // A line with "g": 1 is a game move as the host; anything else a moderation request.
                 runCatching {
-                    if (line.contains("\"g\":1") || line.contains("\"g\": 1"))
+                    // {"lobby":"admit"} or {"lobby":"deny"}: answers everyone asking to join.
+                    if (line.contains("\"lobby\"")) host.lobby.value.forEach { host.answer(it.id, line.contains("admit")) }
+                    else if (line.contains("\"g\":1") || line.contains("\"g\": 1"))
                         host.gameCmd(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.GameCmd.serializer(), line))
                     else host.moderate(io.github.amruthwo.slackr.core.Wire.json.decodeFromString(io.github.amruthwo.slackr.core.ModCmd.serializer(), line))
                 }
@@ -110,6 +112,11 @@ fun main(args: Array<String>) {
             }
             done = lines.size
         }
+    }
+    // For tests: who's asking to join and the two emoji the host would see, one "name code" line each.
+    val lobbyFile = java.io.File("build/demo-lobby.txt").apply { writeText("") }
+    kotlin.concurrent.thread(isDaemon = true) {
+        kotlinx.coroutines.runBlocking { host.lobby.collect { list -> lobbyFile.writeText(list.joinToString("") { "${it.profile.name}\t${it.code}\t${it.web}\n" }) } }
     }
     while (true) {
         Thread.sleep(2_000)

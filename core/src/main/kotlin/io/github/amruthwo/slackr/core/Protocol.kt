@@ -277,6 +277,14 @@ data class Reach(
 @Serializable @SerialName("handover")
 data class Handover(val heir: String, val term: Long) : Msg
 
+/**
+ * Host → everyone: this party is merging into another copy of itself (same party, another host, on the same network:
+ * someone reopened it while it was still going). Reconnect to the host at [address]; each phone then adds back the
+ * videos it had contributed that the other copy hasn't got.
+ */
+@Serializable @SerialName("moved")
+data class Moved(val address: String, val peerPort: Int, val httpPort: Int) : Msg
+
 /** Phone → host: the videos it holds a whole copy of (contributed or cached), so they outlive whoever added them. */
 @Serializable @SerialName("holding")
 data class Holding(val hashes: List<String>) : Msg

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.party
 
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -84,6 +85,7 @@ object Parties {
         _invite.value = Invite(mesh.meshId, mesh.meshKey, mesh.name, wifi?.ssid, wifi?.passphrase,
             host = if (wifi != null) HOTSPOT_HOST else lanAddress())
         begin(context, host)
+        watchForCopies(context.applicationContext, host, mesh)
     }
 
     /** Re-reads the address while hosting on someone else's Wi-Fi (it can change when the phone roams). */
@@ -192,7 +194,10 @@ object Parties {
     /** Leaves, letting the phone next in line host from here (instead of ending the party). False if nobody can. */
     fun handOverAndLeave(context: Context): Boolean {
         val h = _party.value as? PartyHost ?: return false
+        val heir = h.heir
         if (!h.handOver()) return false
+        // Remember who took over: reopening the room from Home then joins the party through them, not a second copy.
+        _mesh.value?.let { m -> savedMeshes().firstOrNull { it.meshId == m.meshId }?.let { saveMesh(it.copy(handedTo = heir)) } }
         main.postDelayed({ if (_party.value === h) leave(context) }, 400)
         return true
     }
@@ -279,6 +284,7 @@ object Parties {
         val app = context.applicationContext
         player?.release()
         player = SyncedPlayer(app, p)
+        LocalAudio.start(app)
         _party.value = p
         ChatNotifier.reset()
         jobs = listOf(
@@ -300,12 +306,14 @@ object Parties {
     fun leave(context: Context) {
         io.github.amruthwo.slackr.Prefs.lastParty = null // left on purpose: don't rejoin by itself
         hostSaver?.cancel(); hostSaver = null
+        stopWatchingCopies()
         stopExtending()
         (_party.value as? PartyHost)?.let { h -> runCatching { Rooms.save(context, h.snapshot()) } }
         jobs.forEach { it.cancel() }
         jobs = emptyList()
         player?.release()
         player = null
+        LocalAudio.stop(context)
         _party.value?.stop()
         _party.value = null
         if (_mesh.value?.wifi != null) Hotspot.stop()
@@ -410,6 +418,73 @@ object Parties {
             }
         }, "ask-to-join").start()
         return { cancelled.set(true); runCatching { socket.close() } }
+    }
+
+    /**
+     * Opens a room from Home. The party may still be going without this phone (it left and someone took over, or
+     * another phone reopened it): if it's heard nearby, or reachable through whoever took over, this phone joins it.
+     * Only otherwise does a room this phone made start up here again. [onLooking] gets true while it listens.
+     */
+    fun open(context: Context, m: Mesh, onLooking: (Boolean) -> Unit = {}) {
+        val app = context.applicationContext
+        val me = Me.profile.value.nodeId
+        val listening = listener == null
+        startLooking()
+        onLooking(true)
+        scope.launch {
+            val heard = kotlinx.coroutines.withTimeoutOrNull(3_500) {
+                _nearby.first { list -> list.any { it.beacon.meshId == m.meshId } }.first { it.beacon.meshId == m.meshId }
+            }
+            if (listening) stopLooking()
+            onLooking(false)
+            val heir = m.handedTo
+            when {
+                heard != null -> join(app, Invite(m.meshId, m.meshKey, m.name, host = "${heard.address}:${heard.beacon.peerPort}"))
+                heir?.wifi != null && heir.hotspotHost != null ->
+                    join(app, Invite(m.meshId, m.meshKey, m.name, heir.wifi!!.ssid, heir.wifi!!.passphrase, "${heir.hotspotHost}:${heir.peerPort}"))
+                m.ownerNodeId == me -> host(app, m.name, hotspot = m.wifi != null, reopen = m.copy(handedTo = null))
+                else -> rejoin(app, m)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ two copies of one party (merging)
+
+    private var copies: BeaconListener? = null
+    private var copiesJob: Job? = null
+
+    /**
+     * While hosting on a shared Wi-Fi: if another host of this same party is heard (it was reopened elsewhere while
+     * this one ran, or the other way round), the two join up. The one with fewer people gives way (ties: by id): its
+     * people reconnect to the other host and add back the videos it hasn't got, so the bigger copy's video, position
+     * and playlist carry on. A hosted hotspot doesn't merge: its people couldn't reach the other host.
+     */
+    private fun watchForCopies(app: Context, host: PartyHost, mesh: Mesh) {
+        if (mesh.wifi != null) return
+        val l = BeaconListener().also { copies = it }
+        scope.launch(Dispatchers.IO) { l.start() }
+        val me = Me.profile.value.nodeId
+        copiesJob = scope.launch {
+            l.found.collect { list ->
+                val other = list.firstOrNull { it.beacon.meshId == mesh.meshId && it.beacon.host && it.beacon.hostNodeId.isNotEmpty() && it.beacon.hostNodeId != host.me.value.nodeId }
+                    ?: return@collect
+                val mine = host.roster.value.size
+                val theirs = other.beacon.people
+                if (theirs < mine || (theirs == mine && other.beacon.hostNodeId > me)) return@collect // they give way
+                stopWatchingCopies()
+                val carry = host.playlist.value.items.filter { it.contributor.nodeId == host.me.value.nodeId }
+                host.moveEveryone(other.address, other.beacon.peerPort, other.beacon.httpPort)
+                kotlinx.coroutines.delay(1_500) // let the message reach everyone before this host goes
+                if (_party.value !== host) return@collect
+                join(app, Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "${other.address}:${other.beacon.peerPort}"))
+                (_party.value as? PartyClient)?.carry = carry
+            }
+        }
+    }
+
+    private fun stopWatchingCopies() {
+        copiesJob?.cancel(); copiesJob = null
+        copies?.stop(); copies = null
     }
 
     /** Joins a room again from what this phone remembers of its invite. */

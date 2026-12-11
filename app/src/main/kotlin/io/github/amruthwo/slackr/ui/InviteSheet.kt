@@ -147,8 +147,18 @@ internal fun InviteContent(inv: Invite, wifi: WifiCredentials?, hotspot: Hotspot
             }
             if (web != null) {
                 Code(web, if (wifi == null) "Point the camera at this (on the same Wi-Fi as this phone) to open the party in the browser." else null)
-                Text(web.substringBefore('#'), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // No camera handy (a laptop)? Send the whole link, key and all: text it, AirDrop it, email it.
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, web.substringAfter('#').let { q -> "${web.substringBefore('#')}?$q#$q" }), "Share the browser link"))
+                    },
+                    shapes = ButtonDefaults.shapes(), modifier = Modifier.height(48.dp),
+                ) { FitText("Share the link") }
+                // The bare address works too, but only to knock: the host gets asked to let them in.
+                Text("Or type ${web.substringBefore('#').removePrefix("http://").trimEnd('/')} into a browser and ask to join: " +
+                    "you'll be asked to let them in.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             } else {
                 Text("This phone isn't on a network right now.", color = MaterialTheme.colorScheme.error)
             }

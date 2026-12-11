@@ -44,7 +44,7 @@ object Pip {
             b.setAspectRatio(Rational((r * 1000).toInt(), 1000))
             val st = Parties.party.value?.state?.value
             val playing = st?.playing == true || st?.waiting == true
-            val muted = (Parties.player?.exo?.volume ?: 1f) == 0f
+            val muted = LocalAudio.muted.value || LocalAudio.quiet.value != null
             b.setActions(listOf(
                 action(context, 1, if (playing) R.drawable.ic_pip_pause else R.drawable.ic_pip_play, if (playing) "Pause" else "Play", if (playing) "pause" else "play"),
                 action(context, 2, if (muted) R.drawable.ic_pip_muted else R.drawable.ic_pip_volume, if (muted) "Unmute" else "Mute", "mute"),
@@ -67,7 +67,7 @@ object Pip {
                 when (i.getStringExtra(EXTRA)) {
                     "play" -> Parties.command(CmdAction.PLAY)
                     "pause" -> Parties.command(CmdAction.PAUSE)
-                    "mute" -> Parties.player?.exo?.let { it.volume = if (it.volume == 0f) 1f else 0f }
+                    "mute" -> LocalAudio.toggle(c)
                 }
                 onChange()
             }

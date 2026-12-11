@@ -208,3 +208,25 @@ On devices
 - [ ] iPhone: delete the old home-screen icon, scan the web code again, Add to Home Screen, open the icon: it joins.
 - [ ] Android: the screen stays on while a video plays or a game is on, and sleeps as usual when paused.
 - [ ] iPhone (iOS 16.4 or later) and laptop browsers: the same, through the browser's wake lock.
+
+## v0.1.3: rejoining, sound and asking from a browser
+
+Automated
+- `PartyTest.twoCopiesMerge`: two hosts of one party; the smaller moves to the bigger, its member reconnects, and
+  only the video the bigger copy hasn't got is added, at the end, credited to whoever added it.
+- `tools/webtest/knock_test.py`: a browser at the bare address asks to join; the browser and the host show the same
+  two emoji; turned away it says why and can ask again; let in, it opens the party with the key.
+
+On devices
+- [ ] Host, then leave with "Let someone host". On Home, tap the room: it says "Looking nearby…" and joins the party
+      as a member (the playlist and video are the party's, not a fresh copy).
+- [ ] Two phones on the same Wi-Fi both reopen the same room: within a few seconds the one with fewer people moves
+      over; its videos appear at the end of Up next; browsers on it reload into the other host.
+- [ ] The mute button under the video mutes only this phone; the video keeps going and stays in sync.
+- [ ] A phone call while watching: Slackr goes quiet on that phone ("Muted for a call"), and comes back after.
+- [ ] Connect to the car (or start music in another app): Slackr goes quiet ("Another app is playing"); tap the
+      notice for sound again. Pull out wired headphones: quiet too.
+- [ ] Games tab: the video shrinks; drag the grip under the video to resize (remembered separately for games).
+- [ ] Invite → iPhone, laptop → Share the link: the link opens the party on a laptop.
+- [ ] Type the bare address on a laptop: Ask to join; the host's phone asks "… asks to join from a browser" with the
+      same two emoji; Let in opens the party.

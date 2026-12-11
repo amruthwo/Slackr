@@ -61,9 +61,14 @@ Between videos (or during them) there's Trivial Dispute, a trivia game. Download
   In the browser, the ⛶ button goes full screen (on iPhone, in the system's own player).
 - **Jump back:** after a big skip in a long video, a ↶ marker on the progress bar takes everyone back.
 - **Your rooms:** a party is saved when it ends (playlist, bookmarks and chat). Reopen it and everyone's phone
-  reconnects by itself, with no new QR code. The host can bookmark moments to come back to after a break.
-- **Ask to join:** on the same Wi-Fi, someone without the QR code can knock; the host compares two emoji and
-  lets them in.
+  reconnects by itself, with no new QR code. If the party is still going without you (someone took over when you
+  left), reopening it joins it instead. Two copies of one party on the same Wi-Fi join up: the bigger one keeps its
+  video and playlist, and the other's videos go to the end of Up next. The host can bookmark moments to come back to.
+- **Ask to join:** on the same Wi-Fi, someone without the QR code can knock, from the app or by typing the party's
+  address into a browser; both screens show two emoji, and the host lets them in.
+- **Your sound, your call:** a mute button that only mutes you. Slackr also goes quiet by itself on your phone
+  during a call, when another app starts playing (music in the car) or when headphones come out; the party plays on.
+- **Games get the room:** on the Games tab the video shrinks; drag the grip under the video to size it yourself.
 - **Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
   every party and tap to add to Up next.
 - **A welcome tour**, which you can replay from Settings.
@@ -111,8 +116,8 @@ from a nearby phone with no internet.
 
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/amruthwo/Slackr"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54"></a>
 
-**iPhone, iPad and laptops:** nothing to install. Join the Wi-Fi, scan the second QR code, and the party opens
-in the browser. On iPhone, Add to Home Screen makes it feel like an app: the icon remembers the party and who
+**iPhone, iPad and laptops:** nothing to install. Join the Wi-Fi, scan the second QR code (or open the link the host
+shares, or type the address and ask to join), and the party opens in the browser. On iPhone, Add to Home Screen makes it feel like an app: the icon remembers the party and who
 you are, and reconnects when you come back to it.
 
 ## Build
