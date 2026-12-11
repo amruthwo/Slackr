@@ -16,7 +16,7 @@ interface WebAdds {
     /** Keeps [input] ([length] bytes, called [name]) for browser [by], then adds it. Blocks while it's read. */
     fun upload(by: String, name: String, mime: String, length: Long, input: InputStream): WebJob
 
-    /** Starts downloading [url] for browser [by]. [quality]: "HD", "BEST" or "SOUND". */
+    /** Starts downloading [url] for browser [by]. [quality]: "LOW", "SD", "HD", "BEST" or "SOUND". */
     fun link(by: String, url: String, quality: String): WebJob
 
     /** Browser [by]'s downloads and conversions, running or recently finished. */

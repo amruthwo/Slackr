@@ -29,6 +29,27 @@ object MediaControls {
     var session: MediaSession? = null; private set
     private var forPlayer: SyncedPlayer? = null
     private val leave = SessionCommand("leave", Bundle.EMPTY)
+    private val mute = SessionCommand("mute", Bundle.EMPTY)
+
+    /** Mute just this phone (or unmute), and leave or end the party: next to play and pause, wherever the controls show. */
+    private fun buttons(): List<CommandButton> {
+        val muted = LocalAudio.muted.value || LocalAudio.quiet.value != null
+        val host = Parties.party.value?.isHost == true
+        return listOf(
+            CommandButton.Builder(if (muted) CommandButton.ICON_VOLUME_UP else CommandButton.ICON_VOLUME_OFF)
+                .setDisplayName(if (muted) "Unmute" else "Mute just me")
+                .setSessionCommand(mute)
+                .build(),
+            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(io.github.amruthwo.slackr.R.drawable.ic_leave)
+                .setDisplayName(if (host) "End party" else "Leave")
+                .setSessionCommand(leave)
+                .build(),
+        )
+    }
+
+    /** After muting or unmuting (from anywhere): the button shows the other choice. */
+    fun refreshButtons() { session?.setMediaButtonPreferences(buttons()) }
 
     /** Follows [Parties.player]: a new session for a new player (joining, or taking over as host). */
     fun follow(context: Context, onLeave: () -> Unit) {
@@ -38,24 +59,21 @@ object MediaControls {
         forPlayer = p
         if (p == null) return
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val host = Parties.party.value?.isHost == true
-        val leaveButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-            .setCustomIconResId(io.github.amruthwo.slackr.R.drawable.ic_notification)
-            .setDisplayName(if (host) "End party" else "Leave")
-            .setSessionCommand(leave)
-            .build()
         session = MediaSession.Builder(context, PartyRemote(p))
             .setId("party")
             .setSessionActivity(open)
-            .setMediaButtonPreferences(listOf(leaveButton))
+            .setMediaButtonPreferences(buttons())
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
                     MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                        .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(leave).build())
+                        .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(leave).add(mute).build())
                         .build()
 
                 override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
-                    if (customCommand.customAction == leave.customAction) onLeave()
+                    when (customCommand.customAction) {
+                        leave.customAction -> onLeave()
+                        mute.customAction -> LocalAudio.toggle(context)
+                    }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
 

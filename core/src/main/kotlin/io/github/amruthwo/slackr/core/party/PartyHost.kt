@@ -53,7 +53,6 @@ import io.github.amruthwo.slackr.core.Typing
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
 
 /**
@@ -97,6 +96,7 @@ class PartyHost(
     override val status: StateFlow<LinkStatus> = _status
     override val problem: StateFlow<String?> = MutableStateFlow(null)
     override val hostAddress = "127.0.0.1"
+    override val phoneAddresses: List<String> get() = sessions.values.mapNotNull { (it as? Session)?.takeIf { s -> !s.web }?.address }.distinct()
     override val httpPort get() = http.boundPort
 
     private val mediaToken = Link.mediaToken(meshValue.meshKey)
@@ -732,7 +732,7 @@ class PartyHost(
         var httpPort = Ports.HTTP
         val address get() = transport.remoteAddress
         override val mediaBase get() = if (web) null else address?.let { "http://$it:$httpPort" }
-        private val outbox = LinkedBlockingQueue<String>()
+        private val outbox = io.github.amruthwo.slackr.core.net.Outbox()
         @Volatile var closed = false
             private set
 
@@ -748,7 +748,11 @@ class PartyHost(
             }
         }
 
-        override fun sendText(text: String) { if (!closed && profile != null) outbox.offer(text) }
+        override fun sendText(text: String) {
+            if (closed || profile == null) return
+            // Thousands of messages behind: hang up, and they rejoin with a fresh copy of everything.
+            if (!outbox.offer(text)) { platform.log("${profile?.name} fell too far behind"); close() }
+        }
         override fun sendNow(text: String) = transport.send(text)
 
         override fun refuse(why: String) {

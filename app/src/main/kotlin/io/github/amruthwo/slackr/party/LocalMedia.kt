@@ -52,8 +52,16 @@ object LocalMedia {
         }
     }
 
-    private fun save() = runCatching {
-        store.writeText(Wire.json.encodeToString(ListSerializer(LocalFile.serializer()), files.values.toList()))
+    private val saving = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val saver = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "media-save").apply { isDaemon = true } }
+
+    /** Writes the list soon, once for a whole burst of adds (rewriting it per file made adding a thousand slow). */
+    private fun save() {
+        if (!saving.compareAndSet(false, true)) return
+        saver.schedule({
+            saving.set(false)
+            runCatching { store.writeText(Wire.json.encodeToString(ListSerializer(LocalFile.serializer()), files.values.toList())) }
+        }, 500, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
     fun has(hash: String) = files.containsKey(hash)

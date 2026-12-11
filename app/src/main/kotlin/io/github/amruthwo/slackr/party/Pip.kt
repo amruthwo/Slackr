@@ -31,7 +31,7 @@ object Pip {
     fun setActive(on: Boolean) { _active.value = on }
 
     /** Whether leaving the app now should shrink the video into a window. */
-    fun wanted(): Boolean = Parties.party.value?.state?.value?.itemId != null && Parties.player != null
+    fun wanted(): Boolean = io.github.amruthwo.slackr.Prefs.pip.value && Parties.party.value?.state?.value?.itemId != null && Parties.player != null
 
     fun params(context: Context): PictureInPictureParams {
         val b = PictureInPictureParams.Builder()

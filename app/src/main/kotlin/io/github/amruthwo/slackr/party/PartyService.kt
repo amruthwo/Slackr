@@ -58,12 +58,23 @@ class PartyService : Service() {
             Parties.party.flatMapLatest { p ->
                 MediaControls.follow(this@PartyService) { Parties.leave(this@PartyService) }
                 if (p == null) flowOf("Joining…" to false)
-                else combine(p.mesh, p.roster, p.status, p.state.map { it.itemId != null }.distinctUntilChanged()) { m, r, s, playing ->
-                    val who = "${r.size} ${if (r.size == 1) "person" else "people"}"
+                // Just the head count: the roster itself changes every couple of seconds (everyone's sync numbers).
+                else combine(p.mesh, p.roster.map { it.size }.distinctUntilChanged(), p.status, p.state.map { it.itemId != null }.distinctUntilChanged()) { m, n, s, playing ->
+                    val who = "$n ${if (n == 1) "person" else "people"}"
                     "${m?.name ?: "Watch party"} · ${if (s.name == "CONNECTED") who else s.name.lowercase().replaceFirstChar { it.uppercase() }}" to playing
                 }
-            }.collectLatest { (text, playing) -> nm.notify(ID, build(text, playing)) }
+            }.distinctUntilChanged().collectLatest { (text, playing) -> nm.notify(ID, build(text, playing)) }
         }
+        scope.launch {
+            combine(LocalAudio.muted, LocalAudio.quiet) { a, b -> a || b != null }.distinctUntilChanged().collect { MediaControls.refreshButtons() }
+        }
+    }
+
+    /** Swiped away from recent apps: that's closing Slackr, so leave the party (playing on unseen would be a surprise). */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Parties.leave(this)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

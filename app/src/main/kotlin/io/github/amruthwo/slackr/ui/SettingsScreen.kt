@@ -121,6 +121,24 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                         }
                         androidx.compose.material3.Switch(bursts, onCheckedChange = Prefs::setShowBursts, thumbContent = { SwitchMark(bursts) })
                     }
+                    val pipOn by Prefs.pip.collectAsState()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Picture-in-picture", style = MaterialTheme.typography.bodyLarge)
+                            Text("Keep watching in a small window when you switch apps during a video.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(pipOn, onCheckedChange = Prefs::setPip, thumbContent = { SwitchMark(pipOn) })
+                    }
+                    val calm by Prefs.reduceMotion.collectAsState()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Reduce motion", style = MaterialTheme.typography.bodyLarge)
+                            Text("Fewer animations in games and on the stage. Android's own \"Remove animations\" works too.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(calm, onCheckedChange = Prefs::setReduceMotion, thumbContent = { SwitchMark(calm) })
+                    }
                 }
             },
             // Full build: yt-dlp, which sites change often, and the sign-ins some sites need.
@@ -128,11 +146,6 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
             {
                 TileCard("Updates") {
                     UpdateSection()
-                    Text(
-                        "Phones in a watch party can also update from each other, no internet needed.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             },
             {
@@ -193,7 +206,7 @@ private fun DownloadSettings() {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
         Column(Modifier.weight(1f)) {
             Text("yt-dlp", style = MaterialTheme.typography.bodyLarge)
-            Text(note ?: version?.let { "Version $it" } ?: "Getting ready…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(note ?: version?.let { "Version $it" } ?: io.github.amruthwo.slackr.share.YtDlp.lastError?.let { "Couldn't start: $it" } ?: "Getting ready…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         androidx.compose.material3.OutlinedButton(enabled = !updating, onClick = {
             updating = true; note = "Checking…"

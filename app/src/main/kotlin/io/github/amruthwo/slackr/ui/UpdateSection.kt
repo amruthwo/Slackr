@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,9 +33,21 @@ import kotlinx.coroutines.launch
  * offers updating straight from it with no internet.
  */
 @Composable
-fun UpdateSection(peer: Pair<String, PeerBuild>? = null) {
+fun UpdateSection(given: Pair<String, PeerBuild>? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Phones in the party (and parties heard nearby): the newest one that can update this phone, looked for now and then.
+    var found by remember { mutableStateOf<Pair<String, PeerBuild>?>(null) }
+    val party by io.github.amruthwo.slackr.party.Parties.party.collectAsState()
+    val nearby by io.github.amruthwo.slackr.party.Parties.nearby.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(party, nearby.size) {
+        while (true) {
+            val hosts = ((party?.phoneAddresses ?: emptyList()) + nearby.map { it.address }).distinct().take(12)
+            found = hosts.mapNotNull { h -> runCatching { Updater.checkPeer(context, h) }.getOrNull()?.let { h to it } }.maxByOrNull { it.second.versionCode }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    val peer = given ?: found
     var message by remember { mutableStateOf<String?>(null) }
     var release by remember { mutableStateOf<Updater.Release?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
@@ -64,6 +77,8 @@ fun UpdateSection(peer: Pair<String, PeerBuild>? = null) {
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Installed: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+        if (peer == null) Text(if (party != null) "No phone in this party has a newer version." else "In a watch party, phones can update from each other, no internet needed.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 enabled = !busy,

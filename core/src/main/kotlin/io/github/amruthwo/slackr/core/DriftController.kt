@@ -27,6 +27,10 @@ class DriftController(
     private val seekThresholdMs: Double = 400.0,
     /** After a seek, ignore errors this long while the decoder settles. */
     private val seekSettleMs: Long = 1500,
+    /** Catching up by speed when seeks don't land (see [seekMisses]). */
+    private val catchUpDelta: Double = 0.08,
+    /** Once seeks have missed twice running, seek again only beyond this. */
+    private val giveUpSeekingMs: Double = 4000.0,
 ) {
     sealed interface Action {
         data class SetSpeed(val speed: Float) : Action
@@ -45,6 +49,9 @@ class DriftController(
     private var currentSpeed = 1.0f
     private var lastSeekAtMs = Long.MIN_VALUE / 2
     private var pendingSeekLearn = false
+    /** Seeks in a row that still left us more than [seekThresholdMs] off: this file doesn't seek accurately here. */
+    var seekMisses = 0
+        private set
 
     /**
      * @param errorMs actual minus expected position; positive means this device is ahead.
@@ -57,11 +64,17 @@ class DriftController(
         if (pendingSeekLearn) {
             // Positive error after the settle window means we overshot the aim; negative means we were still late.
             pendingSeekLearn = false
-            seekLatencyMs = (seekLatencyMs - 0.5 * errorMs).coerceIn(0.0, 2000.0)
+            // A seek that landed way off says nothing about latency (it's the file); don't learn a wrong aim from it.
+            if (abs(errorMs) > seekThresholdMs) seekMisses++
+            else {
+                seekMisses = 0
+                seekLatencyMs = (seekLatencyMs - 0.5 * errorMs).coerceIn(0.0, 2000.0)
+            }
         }
 
         val mag = abs(errorMs)
-        if (mag > seekThresholdMs) {
+        val seekAbove = if (seekMisses >= 2) giveUpSeekingMs else seekThresholdMs
+        if (mag > seekAbove) {
             lastSeekAtMs = nowMs
             pendingSeekLearn = true
             direction = 0
@@ -83,8 +96,8 @@ class DriftController(
             fast = true
         }
 
-        val target = if (direction == 0) 1.0f
-        else (1.0 + direction * if (fast) fastDelta else gentleDelta).toFloat()
+        val delta = when { mag > seekThresholdMs -> catchUpDelta; fast -> fastDelta; else -> gentleDelta }
+        val target = if (direction == 0) 1.0f else (1.0 + direction * delta).toFloat()
         return if (target != currentSpeed) {
             currentSpeed = target
             Action.SetSpeed(target)
@@ -99,4 +112,7 @@ class DriftController(
         pendingSeekLearn = false
         lastSeekAtMs = if (settle) nowMs else Long.MIN_VALUE / 2
     }
+
+    /** A new file: whether it seeks accurately is learned afresh. */
+    fun newMedia() { seekMisses = 0 }
 }

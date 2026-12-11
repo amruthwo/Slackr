@@ -185,15 +185,11 @@ private fun LinkSheet(url: String, onClose: () -> Unit) {
             val all = Downloads.Quality.entries
             all.forEachIndexed { i, q ->
                 SegmentedButton(selected = q == quality, onClick = { quality = q }, shape = SegmentedButtonDefaults.itemShape(i, all.size), label = {
-                    FitText(when (q) { Downloads.Quality.HD -> "720p"; Downloads.Quality.BEST -> "1080p"; Downloads.Quality.SOUND -> "Sound only" })
+                    FitText(q.short)
                 })
             }
         }
-        Text(when (quality) {
-            Downloads.Quality.HD -> "Plays well on every phone and browser in the party."
-            Downloads.Quality.BEST -> "Sharper, but heavier on older phones and the Wi-Fi."
-            Downloads.Quality.SOUND -> "For music and podcasts: an M4A, in Music/Slackr."
-        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(quality.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Button(
         onClick = {

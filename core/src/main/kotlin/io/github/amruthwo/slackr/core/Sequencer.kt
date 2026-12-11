@@ -25,6 +25,8 @@ class Sequencer(
         const val MAX_BOOKMARKS = 50
         const val MIN_RATE = 0.5
         const val MAX_RATE = 3.0
+        /** The most items Up next holds. */
+        const val MAX_ITEMS = 3_000
 
         /** "Previous" restarts the current item if it's further in than this. */
         const val RESTART_MS = 5_000L
@@ -127,6 +129,8 @@ class Sequencer(
             CmdAction.ADD -> {
                 val item = cmd.item ?: return false
                 if (p.items.any { it.itemId == item.itemId }) return false
+                // A party's list has room for a few thousand: beyond that every change is a big message for everyone.
+                if (p.items.size >= MAX_ITEMS) return false
                 val added = item.copy(
                     addedAt = now(),
                     sources = item.sources.ifEmpty { listOf(from) },

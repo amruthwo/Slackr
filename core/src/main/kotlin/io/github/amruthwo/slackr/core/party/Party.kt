@@ -73,6 +73,8 @@ interface Party {
     fun mediaUrl(contentHash: String): String?
     /** The host's address as seen from here ("127.0.0.1" on the host). */
     val hostAddress: String?
+    /** Where the other Android phones in the party can be reached from here (to update from one, say). */
+    val phoneAddresses: List<String> get() = emptyList()
 
     fun command(cmd: Cmd)
     /** Adds a file this device has. */

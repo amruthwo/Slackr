@@ -37,8 +37,12 @@ object Library {
 
     fun init(context: Context) {
         file = File(context.filesDir, "library.json")
-        _state.value = runCatching { Wire.json.decodeFromString(LibraryState.serializer(), file.readText()) }.getOrDefault(LibraryState())
+        val loaded = runCatching { Wire.json.decodeFromString(LibraryState.serializer(), file.readText()) }.getOrDefault(LibraryState())
+        // Libraries from before 0.1.6 didn't say which entries are sound: tell from the address.
+        _state.value = loaded.copy(videos = loaded.videos.map { if (it.audio || !looksAudio(it.uri)) it else it.copy(audio = true) })
     }
+
+    private fun looksAudio(uri: String) = "/audio/" in uri || Uri.decode(uri).substringAfterLast('.').lowercase() in audioExtensions
 
     @Synchronized private fun update(f: (LibraryState) -> LibraryState) {
         val s = f(_state.value)
@@ -73,7 +77,8 @@ object Library {
         val new = uris.map { u ->
             LocalMedia.keepAccess(context, u)
             val (name, size) = nameAndSize(context, u)
-            LibVideo(u.toString(), name.substringBeforeLast('.'), "", size)
+            val audio = context.contentResolver.getType(u)?.startsWith("audio/") == true || name.substringAfterLast('.').lowercase() in audioExtensions
+            LibVideo(u.toString(), name.substringBeforeLast('.'), "", size, audio)
         }
         update { st -> val known = st.videos.map { it.uri }.toSet(); st.copy(videos = st.videos + new.filter { it.uri !in known }) }
     }
@@ -140,7 +145,8 @@ object Library {
                 if (e.mime == DocumentsContract.Document.MIME_TYPE_DIR) walk(e.id, "$path/${e.name.replace('/', '-')}")
                 else if (e.mime.startsWith("video/") || e.mime.startsWith("audio/") ||
                     e.name.substringAfterLast('.', "").lowercase().let { it in videoExtensions || it in audioExtensions }) {
-                    out += LibVideo(DocumentsContract.buildDocumentUriUsingTree(tree, e.id).toString(), e.name.substringBeforeLast('.'), path, e.size)
+                    out += LibVideo(DocumentsContract.buildDocumentUriUsingTree(tree, e.id).toString(), e.name.substringBeforeLast('.'), path, e.size,
+                        audio = e.name.substringAfterLast('.', "").lowercase() in audioExtensions)
                     onProgress(out.size)
                 }
             }

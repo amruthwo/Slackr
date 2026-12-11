@@ -184,7 +184,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(f.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${f.videoCount} video${if (f.videoCount == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall,
+                    Text(io.github.amruthwo.slackr.core.countWords(f.videoCount, f.audioCount), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

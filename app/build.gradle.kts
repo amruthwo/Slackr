@@ -121,6 +121,9 @@ android {
     }
 
     packaging {
+        // yt-dlp's Python and FFmpeg (full build) are unpacked from the native-library folder at first use, so
+        // native libraries must be extracted on install (as in AMBR), not left inside the APK.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += listOf(
             "/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
             // BouncyCastle data for algorithms we don't use (post-quantum, X.509 messages).

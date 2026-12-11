@@ -20,6 +20,8 @@ object Prefs {
             ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
         _showStats.value = sp.getBoolean("showStats", false)
         _showBursts.value = sp.getBoolean("showBursts", true)
+        _pip.value = sp.getBoolean("pip", true)
+        _reduceMotion.value = sp.getBoolean("reduceMotion", false)
     }
 
     private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
@@ -79,6 +81,22 @@ object Prefs {
     fun setShowBursts(on: Boolean) {
         sp.edit { putBoolean("showBursts", on) }
         _showBursts.value = on
+    }
+
+    /** Keep watching in a small window when you leave the app mid-video (picture-in-picture). */
+    private val _pip = MutableStateFlow(true)
+    val pip: StateFlow<Boolean> = _pip
+    fun setPip(on: Boolean) {
+        sp.edit { putBoolean("pip", on) }
+        _pip.value = on
+    }
+
+    /** Fewer animations, whatever the system says (the system's "Remove animations" works too). */
+    private val _reduceMotion = MutableStateFlow(false)
+    val reduceMotion: StateFlow<Boolean> = _reduceMotion
+    fun setReduceMotion(on: Boolean) {
+        sp.edit { putBoolean("reduceMotion", on) }
+        _reduceMotion.value = on
     }
 
     /** The party this phone was in when the app last closed or lost it (not left on purpose): rejoined when heard nearby. */

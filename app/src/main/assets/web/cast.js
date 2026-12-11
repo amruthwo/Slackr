@@ -19,7 +19,8 @@ const Cast = (() => {
     POINT: { l: [12, 4], r: [60, 80], eyes: 'WIDE', mouth: 'O', lx: 2.5 },
   };
   const OVER_FACE = new Set(['FACEPALM', 'THINK', 'TROPHY']);
-  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => document.documentElement.classList.contains('reduce-motion') ||
+    (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const rad = (d) => (d * Math.PI) / 180;
 
   function shade(hex, f) {

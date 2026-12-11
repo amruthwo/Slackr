@@ -36,6 +36,12 @@ import kotlin.math.max
  */
 class SyncedPlayer(context: Context, private val party: Party) {
     val exo: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableAudioTrackPlaybackParams(true))
+        // Seeks must land where asked. VBR MP3s otherwise seek by an average bitrate, landing hundreds of ms off,
+        // and drift correction then seeks again and again (music hitching every couple of seconds).
+        .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context,
+            androidx.media3.extractor.DefaultExtractorsFactory()
+                .setMp3ExtractorFlags(androidx.media3.extractor.mp3.Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+                .setConstantBitrateSeekingEnabled(true)))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 60_000, 1_000, 2_000).build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
         .build()
@@ -155,6 +161,7 @@ class SyncedPlayer(context: Context, private val party: Party) {
             exo.seekTo(s.anchorPositionMs)
             errEma = null
             drift.reset(nowMs, settle = false)
+            drift.newMedia()
         }
         if (exo.playerError != null) {
             // The source went away for a moment (Wi-Fi hiccup): try again.

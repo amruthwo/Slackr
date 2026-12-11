@@ -90,6 +90,7 @@ class PartyClient(
     @Volatile private var hostPorts = hostPorts
     @Volatile private var parentHost = host
     override val hostAddress: String get() = parentHost
+    override val phoneAddresses: List<String> get() = (listOf(parentHost) + _heirs.value.filter { it.nodeId != _me.value.nodeId }.flatMap { it.addresses }).distinct()
     private val _me = MutableStateFlow(profile)
     override val me: StateFlow<Profile> = _me
     private val _mesh = MutableStateFlow<MeshInfo?>(null)

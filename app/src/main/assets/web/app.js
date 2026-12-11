@@ -39,6 +39,8 @@ const ICON = {
   skipAhead: 'M18 13c0 3.31-2.69 6-6 6s-6-2.69-6-6 2.69-6 6-6v4l5-5-5-5v4c-4.42 0-8 3.58-8 8s3.58 8 8 8 8-3.58 8-8h-2z',
   upload: 'M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z',
   download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
+  shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
   playNow: 'M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
 };
@@ -47,6 +49,20 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 function fmt(ms) {
   const t = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const s = t % 60;
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// ------------------------------------------------------------------ look: theme and motion (this browser's choice)
+/** Light or dark (or the device's), and less motion, from the profile dialog; applied straight away. */
+function applyLook() {
+  const r = document.documentElement, t = store.get('theme', '');
+  if (t) r.dataset.theme = t; else delete r.dataset.theme;
+  r.classList.toggle('reduce-motion', !!store.get('motion', false));
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => {
+    if (!m.dataset.media) m.dataset.media = m.getAttribute('media') || '';
+    const dark = m.dataset.media.includes('dark');
+    // A chosen theme: only its own color applies; otherwise each follows the device again.
+    m.setAttribute('media', t ? (dark === (t === 'dark') ? 'all' : 'not all') : m.dataset.media);
+  });
 }
 
 // ------------------------------------------------------------------ local storage
@@ -695,6 +711,9 @@ function render() {
   $('#seek').disabled = !c || !item;
   $('#dur').textContent = fmt(s ? s.durationMs : 0);
   if (!playing) showControls(true);
+  // Started (by anyone): show them a moment, then let them fade, as when you press play yourself.
+  else if (!wasPlaying) showControls();
+  wasPlaying = playing;
   renderTime();
 }
 
@@ -707,14 +726,19 @@ function renderTime() {
   if (s.durationMs > 0) $('#seek').value = String(Math.round(1000 * pos / s.durationMs));
 }
 
+// As countWords in core: "3 videos", "12 tracks" or both.
+function countWords(total, sounds) {
+  const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`, v = total - sounds;
+  return !sounds ? n(v, 'video') : !v ? n(sounds, 'track') : `${n(v, 'video')}, ${n(sounds, 'track')}`;
+}
 let rowGesture = null; // a drag or swipe in progress: re-rendering waits until it ends
 function renderUpNext() {
   if (rowGesture) { rowGesture.stale = true; return; }
   const el = $('#tab-next');
   const items = playlist.items;
-  const head = `<div class="list-head"><span class="title">${items.length ? `${items.length} video${items.length === 1 ? '' : 's'}` : ''}</span>
-    <button class="pill ${playlist.loop ? 'on' : ''}" data-act="loop" aria-pressed="${playlist.loop}">Loop</button>
-    <button class="pill" data-act="shuffle">Shuffle the rest</button></div>`;
+  const head = `<div class="list-head"><span class="title">${items.length ? countWords(items.length, items.filter(isAudio).length) : ''}</span>
+    <button class="pill icon-pill ${playlist.loop ? 'on' : ''}" data-act="loop" aria-pressed="${playlist.loop}" aria-label="Loop Up next" title="Loop Up next">${svg('repeat')}</button>
+    <button class="pill icon-pill" data-act="shuffle" aria-label="Shuffle the rest" title="Shuffle the rest">${svg('shuffle')}</button></div>`;
   if (!items.length) {
     el.innerHTML = `<div class="empty">Nothing queued yet.<br>${adds.ok ? 'Add a video or some music from this device, or a link.' : 'Anyone with the app on an Android phone can add videos.'}</div>`;
     el.prepend(addsEl); return;
@@ -790,7 +814,9 @@ addsEl.innerHTML = `<div class="add-btns">
   <form class="add-link hidden" autocomplete="off">
     <input id="add-url" type="url" inputmode="url" placeholder="https://… (YouTube, Reddit, Vimeo…)" aria-label="Link">
     <div class="field-row"><select id="add-q" aria-label="Quality">
-      <option value="HD">720p (plays well everywhere)</option>
+      <option value="LOW">360p (smallest)</option>
+      <option value="SD">480p</option>
+      <option value="HD" selected>720p (plays well everywhere)</option>
       <option value="BEST">Up to 1080p</option>
       <option value="SOUND">Sound only</option></select>
     <button class="primary small" type="submit">Download</button></div>
@@ -1024,18 +1050,45 @@ $('#stage').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ controls
 let controlsTimer = null;
+let wasPlaying = false;
 function showControls(stay) {
   const c = $('#controls');
   c.classList.remove('faded');
   clearTimeout(controlsTimer);
-  if (!stay && state && state.playing && !audioNow()) controlsTimer = setTimeout(() => c.classList.add('faded'), 3000);
+  if (stay || audioNow()) return;
+  // Fade after 3 s of playing (a start waiting for everyone counts as about to play: check again then).
+  const fade = () => {
+    if (!state || audioNow() || dragging) return;
+    if (state.playing) c.classList.add('faded'); else if (state.waiting) controlsTimer = setTimeout(fade, 1000);
+  };
+  if (state && (state.playing || state.waiting)) controlsTimer = setTimeout(fade, 3000);
 }
 $('#stage').addEventListener('click', (e) => {
   if (holdTimer === 'fired') { holdTimer = null; return; }
+  // A tap anywhere on the picture (not on a button, the seek bar or the music stage's own buttons) shows or hides them.
+  if (e.target.closest('button, input, a, .seek-row, #audio-stage')) return;
   const c = $('#controls');
-  if (e.target === c || e.target === video) { if (c.classList.contains('faded')) showControls(); else if (state && state.playing && !audioNow()) c.classList.add('faded'); }
+  if (c.classList.contains('faded')) showControls(); else if (state && state.playing && !audioNow()) c.classList.add('faded');
 });
-$('#stage').addEventListener('mousemove', () => showControls());
+// Only a real mouse: phones send a pretend mouse move with each tap, which showed the controls just before the tap hid them.
+$('#stage').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showControls(); });
+
+// A picture that stopped drawing while the sound carries on (seen now and then): a tiny seek wakes the decoder, as
+// scrubbing did by hand. Browsers without frame callbacks are left alone.
+let lastFrameAt = performance.now(), lastWake = 0;
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const onFrame = () => { lastFrameAt = performance.now(); video.requestVideoFrameCallback(onFrame); };
+  video.requestVideoFrameCallback(onFrame);
+  setInterval(() => {
+    const now = performance.now();
+    if (video.paused || video.readyState < 3 || audioNow() || !video.videoWidth || document.hidden) { lastFrameAt = now; return; }
+    if (now - lastFrameAt > 2000 && now - lastWake > 8000) {
+      lastWake = now;
+      video.currentTime = video.currentTime + 0.001;
+      send({ t: 'log', text: 'picture stalled for 2 s: nudged it' }); // rare, and worth seeing in the host's log
+    }
+  }, 1000);
+}
 function userStart() {
   if (started) return;
   started = true;
@@ -1485,6 +1538,8 @@ async function openProfile(first) {
   $('#pf-stats').checked = !$('#stats').classList.contains('hidden');
   $('#pf-stats-row').classList.toggle('hidden', first);
   $('#pf-bursts').checked = showBursts;
+  $('#pf-theme').value = store.get('theme', '');
+  $('#pf-motion').checked = !!store.get('motion', false);
   $('#pf-bursts-row').classList.toggle('hidden', first);
   renderProfileForm();
   $('#profile-dlg').showModal();
@@ -1493,6 +1548,8 @@ async function openProfile(first) {
 }
 $('#pf-emoji').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { draft.emoji = b.textContent; renderProfileForm(); } });
 $('#pf-colors').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { draft.color = b.dataset.c; renderProfileForm(); } });
+$('#pf-theme').addEventListener('change', () => { store.set('theme', $('#pf-theme').value); applyLook(); });
+$('#pf-motion').addEventListener('change', () => { store.set('motion', $('#pf-motion').checked); applyLook(); });
 $('#pf-roll').addEventListener('click', async () => { const s = await suggestName(); if (s) { draft.name = s.name; draft.emoji = s.emoji; $('#pf-name').value = s.name; renderProfileForm(); } });
 $('#profile-form').addEventListener('submit', () => {
   draft.name = $('#pf-name').value.replace(/\s+/g, ' ').trim().slice(0, 32) || draft.name;
@@ -1545,7 +1602,7 @@ $('#stage-msg').addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ start
-renderUpNext(); renderPeople(); render();
+applyLook(); renderUpNext(); renderPeople(); render();
 if (!invite.k) {
   // Opened without a party (the bare address, or an old home-screen shortcut): ask the host to let us in.
   link = 'knock';

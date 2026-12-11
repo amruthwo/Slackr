@@ -26,7 +26,6 @@ import io.github.amruthwo.slackr.core.net.Transport
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
 
 /**
@@ -61,7 +60,7 @@ internal class Bridge(
         /** Let in by the host (it sent them a [Welcome]): party-wide messages go to them from then on. */
         @Volatile var admitted = false
         @Volatile private var closed = false
-        private val outbox = LinkedBlockingQueue<String>(2_000)
+        private val outbox = io.github.amruthwo.slackr.core.net.Outbox(2_000)
         val address get() = transport.remoteAddress
         private val sender = thread(name = "bridge-send", isDaemon = true) {
             try {
@@ -73,7 +72,7 @@ internal class Bridge(
             }
         }
 
-        fun sendText(text: String) { if (!closed) outbox.offer(text) }
+        fun sendText(text: String) { if (!closed && !outbox.offer(text)) close() }
 
         fun close() {
             closed = true

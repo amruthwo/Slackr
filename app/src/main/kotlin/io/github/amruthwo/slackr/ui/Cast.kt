@@ -4,6 +4,7 @@ package io.github.amruthwo.slackr.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -217,7 +218,9 @@ val LocalReducedMotion = androidx.compose.runtime.staticCompositionLocalOf<Boole
 fun rememberReducedMotion(): Boolean {
     LocalReducedMotion.current?.let { return it }
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember {
+    val mine by io.github.amruthwo.slackr.Prefs.reduceMotion.collectAsState()
+    val system = remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
+    return mine || system
 }

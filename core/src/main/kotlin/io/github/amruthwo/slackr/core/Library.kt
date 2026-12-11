@@ -5,7 +5,18 @@ import kotlinx.serialization.Serializable
 
 /** A video in this phone's library: where it is, and the folder it shows in ("" for top level, else e.g. "Movies/Pixar"). */
 @Serializable
-data class LibVideo(val uri: String, val title: String, val folder: String = "", val size: Long = 0)
+data class LibVideo(val uri: String, val title: String, val folder: String = "", val size: Long = 0, /** Music or a podcast. */ val audio: Boolean = false)
+
+/** "3 videos", "12 tracks" or "3 videos, 12 tracks" (tracks: music and podcasts alike). */
+fun countWords(total: Int, sounds: Int): String {
+    val v = total - sounds
+    fun n(k: Int, word: String) = "$k $word${if (k == 1) "" else "s"}"
+    return when {
+        sounds == 0 -> n(v, "video")
+        v == 0 -> n(sounds, "track")
+        else -> n(v, "video") + ", " + n(sounds, "track")
+    }
+}
 
 /** A folder the user added; "Refresh" rescans it for new videos. [name] is its top-level folder in the library. */
 @Serializable
@@ -37,7 +48,7 @@ object NaturalOrder : Comparator<String> {
 }
 
 /** A subfolder as seen from its parent, with how many videos are inside it (at any depth). */
-data class FolderEntry(val name: String, val path: String, val videoCount: Int)
+data class FolderEntry(val name: String, val path: String, val videoCount: Int, val audioCount: Int = 0)
 
 /** Folder browsing and search over the library's flat list of videos. */
 object Folders {
@@ -66,7 +77,7 @@ object Folders {
         val prefix = if (path.isEmpty()) "" else "$path/"
         val sub = items.filter { it.folder.startsWith(prefix) && it.folder.length > prefix.length }
             .groupBy { it.folder.removePrefix(prefix).substringBefore('/') }
-            .map { (name, vids) -> FolderEntry(name, prefix + name, vids.size) }
+            .map { (name, vids) -> FolderEntry(name, prefix + name, vids.size, vids.count { it.audio }) }
             .sortedWith(compareBy(NaturalOrder) { it.name })
         val here = items.filter { it.folder == path }.sortedWith(compareBy(NaturalOrder) { it.title })
         return sub to here

@@ -58,7 +58,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -512,39 +511,53 @@ private fun AudioStage(party: Party, item: Item, s: PlaybackState, canControl: B
         if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.55f })
         else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tint.copy(alpha = 0.55f), Color.Black))))
-        @Composable fun Cover(mod: Modifier) = Box(mod.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(tint), contentAlignment = Alignment.Center) {
+        @Composable fun Cover(mod: Modifier) = Box(mod.clip(RoundedCornerShape(12.dp)).background(tint), contentAlignment = Alignment.Center) {
             if (art != null) Image(art.asImageBitmap(), item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Icon(Glyphs.Music, null, tint = Color.White, modifier = Modifier.fillMaxSize(0.45f))
         }
-        if (pip) { Cover(Modifier.align(Alignment.Center).fillMaxHeight(0.8f)); return@Box }
-        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 52.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Cover(Modifier.fillMaxHeight().heightIn(max = 300.dp))
-            Column(Modifier.weight(1f, fill = false).widthIn(max = 440.dp).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (s.playing) Bars(Modifier.padding(start = 8.dp))
+        if (pip) { Cover(Modifier.align(Alignment.Center).fillMaxHeight(0.8f).aspectRatio(1f)); return@Box }
+        // The name, artist and buttons: beside the cover on a wide stage, under it on a tall one (made bigger by the handle).
+        @Composable fun Info(center: Boolean, mod: Modifier) = Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = if (center) androidx.compose.ui.text.style.TextAlign.Center else null,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (s.playing) Bars(Modifier.padding(start = 8.dp))
+            }
+            listOf(item.artist, item.album.takeIf { it != item.artist }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.35f))
+                fun skip(byMs: Long) {
+                    val now = party.meshNow() ?: return
+                    Parties.command(CmdAction.SEEK, positionMs = (s.positionAt(now) + byMs).coerceIn(0, maxOf(0, s.durationMs - 1_000)))
                 }
-                listOf(item.artist, item.album.takeIf { it != item.artist }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
-                    Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.35f))
-                    fun skip(byMs: Long) {
-                        val now = party.meshNow() ?: return
-                        Parties.command(CmdAction.SEEK, positionMs = (s.positionAt(now) + byMs).coerceIn(0, maxOf(0, s.durationMs - 1_000)))
-                    }
-                    @Composable fun Skip(glyph: androidx.compose.ui.graphics.vector.ImageVector, secs: Int, label: String) =
-                        IconButton(onClick = { skip(secs * 1_000L) }, enabled = canControl, colors = white, modifier = Modifier.size(44.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(glyph, label, Modifier.size(34.dp))
-                                Text("${kotlin.math.abs(secs)}", fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
-                            }
+                @Composable fun Skip(glyph: androidx.compose.ui.graphics.vector.ImageVector, secs: Int, label: String) =
+                    IconButton(onClick = { skip(secs * 1_000L) }, enabled = canControl, colors = white, modifier = Modifier.size(44.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(glyph, label, Modifier.size(34.dp))
+                            Text("${kotlin.math.abs(secs)}", fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
                         }
-                    Skip(Glyphs.SkipBack, -15, "Back 15 seconds")
-                    Speed(s.rate, canControl)
-                    Skip(Glyphs.SkipAhead, 30, "Ahead 30 seconds")
+                    }
+                Skip(Glyphs.SkipBack, -15, "Back 15 seconds")
+                Speed(s.rate, canControl)
+                Skip(Glyphs.SkipAhead, 30, "Ahead 30 seconds")
+            }
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 52.dp)) {
+            val half = maxWidth * 0.5f
+            if (maxHeight > maxWidth * 0.8f) {
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Cover(Modifier.weight(1f, fill = false).widthIn(max = 360.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    Info(center = true, mod = Modifier.padding(top = 12.dp).widthIn(max = 440.dp))
+                }
+            } else {
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    // The cover never takes more than about half the width, so the name and buttons always fit beside it.
+                    Cover(Modifier.fillMaxHeight().heightIn(max = 300.dp).widthIn(max = half).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    Info(center = false, mod = Modifier.weight(1f, fill = false).widthIn(max = 440.dp).padding(start = 16.dp))
                 }
             }
         }
@@ -884,10 +897,16 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
         if (playlist.bookmarks.isNotEmpty()) item { Bookmarks(party, playlist) }
         if (playlist.items.isNotEmpty()) item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${playlist.items.size} video${if (playlist.items.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLarge,
+                Text(io.github.amruthwo.slackr.core.countWords(playlist.items.size, playlist.items.count { it.isAudio }), style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                FilterChip(playlist.loop, enabled = perms.canControl, onClick = { Parties.command(CmdAction.SET_LOOP, loop = !playlist.loop) }, label = { Text("Loop") })
-                FilterChip(false, enabled = perms.canControl, onClick = { Parties.command(CmdAction.SHUFFLE_REST) }, label = { Text("Shuffle the rest") })
+                // Icons only (room for a save-playlist button later); filled while looping.
+                androidx.compose.material3.FilledTonalIconToggleButton(playlist.loop, enabled = perms.canControl,
+                    onCheckedChange = { Parties.command(CmdAction.SET_LOOP, loop = it) }, modifier = Modifier.size(40.dp)) {
+                    Icon(Glyphs.Repeat, if (playlist.loop) "Looping Up next: tap to stop" else "Loop Up next")
+                }
+                IconButton(onClick = { Parties.command(CmdAction.SHUFFLE_REST) }, enabled = perms.canControl, modifier = Modifier.size(40.dp)) {
+                    Icon(Glyphs.Shuffle, "Shuffle the rest")
+                }
                 if (perms.isMod) {
                     var confirm by remember { mutableStateOf(false) }
                     IconButton(onClick = { confirm = true }, modifier = Modifier.size(40.dp)) {
@@ -896,7 +915,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
                     if (confirm) AlertDialog(
                         onDismissRequest = { confirm = false },
                         title = { Text("Clear the playlist?") },
-                        text = { Text("This removes all ${playlist.items.size} videos for everyone and stops playback. The videos stay on the phones they came from.") },
+                        text = { Text("This removes all ${playlist.items.size} for everyone and stops playback. The files stay on the phones they came from.") },
                         confirmButton = {
                             TextButton(onClick = { confirm = false; Parties.command(CmdAction.CLEAR) }) {
                                 Text("Clear", color = LocalSemantic.current.mod)
@@ -907,7 +926,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
                 }
             }
         }
-        if (adder.reading > 0) item { Progress("Reading ${if (adder.reading == 1) "a video" else "${adder.reading} videos"}…", null) }
+        if (adder.reading > 0) item { Progress("Reading ${if (adder.reading == 1) "a file" else "${adder.reading} files"}…", null) }
         items(downloads, key = { "dl:" + it.id }) { d -> DownloadRow(d) }
         items(jobs, key = { it.id }) { j ->
             when (j.status) {
@@ -957,7 +976,12 @@ internal class QueueAdder(private val context: Context, private val scope: kotli
 
     fun apply(p: LocalMedia.Probed, c: CompatChoice) = if (c.convert) Parties.convertAndAdd(context, p, c.small) else Parties.add(p)
 
-    fun take(uris: List<Uri>) {
+    fun take(all: List<Uri>) {
+        // Up next holds a few thousand (Sequencer.MAX_ITEMS); say so rather than quietly dropping the rest.
+        val room = io.github.amruthwo.slackr.core.Sequencer.MAX_ITEMS - (Parties.party.value?.playlist?.value?.items?.size ?: 0) - reading
+        val uris = all.take(room.coerceAtLeast(0))
+        if (uris.size < all.size) failed = "Up next holds up to ${io.github.amruthwo.slackr.core.Sequencer.MAX_ITEMS}, so ${all.size - uris.size} of those weren't added."
+        if (uris.isEmpty()) return
         uris.forEach { LocalMedia.keepAccess(context, it) }
         batchChoice = null
         reading += uris.size
@@ -972,7 +996,7 @@ internal class QueueAdder(private val context: Context, private val scope: kotli
                             else -> needsChoice += p
                         }
                     }
-                    .onFailure { failed = "Couldn't read one of those videos." }
+                    .onFailure { failed = "Couldn't read one of those files." }
                 reading--
             }
         }
@@ -1142,15 +1166,22 @@ internal val thumbCache = android.util.LruCache<String, Bitmap>(64)
 /** A video's thumbnail, or a song's cover art, from whichever phone has the file. */
 @Composable
 internal fun rememberThumb(party: Party, item: Item): Bitmap? {
-    val bmp by produceState(thumbCache.get(item.contentHash), item.contentHash) {
-        if (value != null) return@produceState
-        val url = party.mediaUrl(item.contentHash)?.replace("/media/", "/thumb/") ?: return@produceState
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 5_000; c.readTimeout = 10_000
-                c.inputStream.use { BitmapFactory.decodeStream(it) }?.also { thumbCache.put(item.contentHash, it) }
-            }.getOrNull()
+    // Keyed by the file, so the next track's art replaces the last one's (produceState kept the old picture).
+    var bmp by remember(item.contentHash) { mutableStateOf(thumbCache.get(item.contentHash)) }
+    LaunchedEffect(item.contentHash) {
+        // Tries a few times: right after a track is added its thumbnail may not be ready, or the link may be busy.
+        repeat(4) { attempt ->
+            if (bmp != null) return@LaunchedEffect
+            val url = party.mediaUrl(item.contentHash)?.replace("/media/", "/thumb/")
+            if (url != null) bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 5_000; c.readTimeout = 10_000
+                    if (c.responseCode == 404) return@runCatching null
+                    c.inputStream.use { BitmapFactory.decodeStream(it) }?.also { thumbCache.put(item.contentHash, it) }
+                }.getOrNull()
+            }
+            delay(1_500L * (attempt + 1))
         }
     }
     return bmp

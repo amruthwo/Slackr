@@ -79,10 +79,12 @@ object Downloads {
     const val KEY_PROGRESS = "progress"
 
     /** The quality to ask for. 720p is what plays well everywhere in a party (see Compat). */
-    enum class Quality(val label: String, val maxHeight: Int, val audio: Boolean) {
-        HD("Video, 720p", 720, false),
-        BEST("Video, up to 1080p", 1080, false),
-        SOUND("Sound only", 0, true),
+    enum class Quality(val label: String, val short: String, val maxHeight: Int, val audio: Boolean, val about: String) {
+        LOW("Video, 360p", "360p", 360, false, "Smallest file: quick to download, fine on small screens."),
+        SD("Video, 480p", "480p", 480, false, "Small file, still clear on phones."),
+        HD("Video, 720p", "720p", 720, false, "Plays well on every phone and browser in the party."),
+        BEST("Video, up to 1080p", "1080p", 1080, false, "Sharper, but heavier on older phones and the Wi-Fi."),
+        SOUND("Sound only", "Sound", 0, true, "For music and podcasts: an M4A, in Music/Slackr."),
     }
 
     fun running(context: Context): Flow<List<Download>> {

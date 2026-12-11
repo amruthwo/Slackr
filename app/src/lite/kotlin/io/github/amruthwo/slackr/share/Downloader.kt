@@ -15,6 +15,7 @@ object YtDlp {
     suspend fun info(context: Context, url: String, maxHeight: Int): Preview =
         throw UnsupportedOperationException("Link downloads are in the full version of Slackr, from GitHub.")
 
+    val lastError: String? = null
     suspend fun version(context: Context): String? = null
     suspend fun update(context: Context): Boolean = false
 }

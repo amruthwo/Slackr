@@ -42,7 +42,9 @@ during them) there are eight party games, from trivia to drawing to movie bingo.
 - A quirky, workplace-safe default name with a matching emoji ("Caffeinated Capybara"), and a dice button to roll another.
 - Pick an emoji, a color and an optional photo. Change it any time from your avatar.
 - Every phone has its own key pair, kept in the Android Keystore; profiles show a short key fingerprint.
-- Light and dark themes, following the system or your choice.
+- Light and dark themes, following the system or your choice, in the app and in the browser (from your profile).
+- Reduce motion, in Settings or a browser profile, quiets the animations; Picture-in-picture can be switched off.
+- Swiping Slackr away from recent apps leaves the party, so nothing keeps playing unseen.
 
 **Watch together (now)**
 - **Start a watch party** on a phone: it makes its own Wi-Fi hotspot (no internet needed), or uses the Wi-Fi it's on.
@@ -118,13 +120,13 @@ message and turn on slow mode; the host can also make new joiners wait to be let
 **Music and podcasts**: add MP3, M4A, FLAC or WAV files (or a folder of them) from the Library, alongside videos.
 The stage shows the cover art, title and artist, with skip back 15 s and ahead 30 s, and a speed everyone shares
 (0.75× to 2×, back to 1× for the next item). The lock screen, notification shade, watch and car display show what's
-playing, and their buttons work for the party; a headset's play/pause button mutes just you, so taking out an earbud
+playing, and their buttons work for the party, with Mute just me and Leave next to play and pause; a headset's play/pause button mutes just you, so taking out an earbud
 never pauses the room. Files that won't play everywhere (Ogg, Opus, WMA) can be converted to M4A. In the browser the
 same view, with lock-screen info where the browser supports it.
 
 **Downloads**: share a link to Slackr from YouTube, Reddit, Instagram, X, Vimeo or any of the thousands of sites
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) knows (or paste one in the Library). A sheet shows what it is; pick 720p
-(plays well everywhere), up to 1080p or sound only, and it downloads in the background with a notification. It's
+(plays well everywhere), 360p or 480p to save space, 1080p, or sound only, and it downloads in the background with a notification. It's
 saved to Movies/Slackr (sound to Music/Slackr), added to your Library, and to Up next when you're in a party.
 Sharing a video or sound file to Slackr from another app does the same, without the download. Sites that need you to
 be signed in (Reddit, Instagram, X) can be signed in to from Settings, Downloads; the sign-in stays on the phone.

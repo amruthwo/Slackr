@@ -33,7 +33,7 @@ const Play = (() => {
     spyfail: { title: ['Spy', 'fail'], c: ['#e01e5a', '#36c5f0'], pose: 'SMUG', cast: 'RED', min: 3,
       about: 'Everyone knows the place except the spy. Ask each other questions, out loud or in chat, and catch the spy before they work it out.',
       lengths: [['Quick', 3, 180], ['Standard', 4, 300], ['Long', 6, 420]], lengthLabel: (l) => `${l[0]} · ${l[1]}× ${l[2] / 60} min` },
-    cards: { title: ['Crimes Against ', 'Productivity'], c: ['#1d1c1d', '#e01e5a'], pose: 'CHEER', cast: 'YELLOW', min: 3,
+    cards: { title: ['Crimes Against ', 'Productivity'], c: ['var(--text)', '#e01e5a'], pose: 'CHEER', cast: 'YELLOW', min: 3,
       about: 'Fill in the blank with the funniest card in your hand. A judge, a different one each round, picks the best.',
       lengths: [['Quick', 6], ['Standard', 10], ['Long', 15]], spicy: ['Office-safe', 'Unfiltered (18+)'] },
     bingeo: { title: ['Binge', 'o'], c: ['#ecb22e', '#2eb67d'], pose: 'CHEER', cast: 'GREEN', min: 1,

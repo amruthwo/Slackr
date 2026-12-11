@@ -66,8 +66,14 @@ object YtDlp {
         Preview(i.title, i.uploader, i.duration, i.thumbnail)
     }
 
+    /** Why yt-dlp couldn't start, for Settings; null when it's fine. */
+    @Volatile var lastError: String? = null
+
     suspend fun version(context: Context): String? = withContext(Dispatchers.IO) {
-        runCatching { ensure(context); YoutubeDL.getInstance().versionName(context) ?: YoutubeDL.getInstance().version(context) }.getOrNull()
+        runCatching { ensure(context); YoutubeDL.getInstance().versionName(context) ?: YoutubeDL.getInstance().version(context) }
+            .onSuccess { lastError = null }
+            .onFailure { Log.w("YtDlp", "couldn't start", it); lastError = (it.cause ?: it).message?.lines()?.firstOrNull()?.take(160) ?: it.toString() }
+            .getOrNull()
     }
 
     /** True when a newer yt-dlp was installed. Sites change often, and yt-dlp keeps up. */
