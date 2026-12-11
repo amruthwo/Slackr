@@ -102,6 +102,13 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
         note = if (videos.size == 1) "$verb ${videos[0].title}…" else "$verb ${videos.size} files…"
     }
 
+    var pasting by remember { mutableStateOf(false) }
+    val downloads by remember { io.github.amruthwo.slackr.share.Downloads.running(context) }.collectAsState(emptyList())
+    if (pasting) PasteLinkDialog(onDismiss = { pasting = false }) { url ->
+        pasting = false
+        context.startActivity(io.github.amruthwo.slackr.share.ShareActivity.forLink(context, url))
+    }
+
     BackHandler(enabled = path.isNotEmpty() && query.isBlank()) { path = Folders.parent(path) }
 
     val searching = query.isNotBlank()
@@ -128,6 +135,13 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
                 }, enabled = scanning == null) { Icon(Icons.Rounded.Refresh, "Look for new files") }
             }
         }
+        // Full build: a link from YouTube, Reddit and the rest, downloaded in the background.
+        if (io.github.amruthwo.slackr.BuildConfig.LINK_DOWNLOADS) item {
+            OutlinedButton(onClick = { pasting = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Icon(Glyphs.Download, null); Spacer(Modifier.width(6.dp)); FitText("Download from a link")
+            }
+        }
+        items(downloads, key = { "dl:" + it.id }) { d -> DownloadRow(d) }
         if (lib.videos.isNotEmpty()) item {
             OutlinedTextField(
                 query, { query = it }, singleLine = true, placeholder = { Text("Search your library") },
@@ -226,4 +240,28 @@ private fun VideoRow(v: LibVideo, showFolder: Boolean, added: Boolean, onAdd: ()
             else Icon(Icons.Rounded.Add, "Add to Up next")
         }
     }
+}
+
+/** A link to download: whatever's on the clipboard, if it's a link, to start with. */
+@Composable
+private fun PasteLinkDialog(onDismiss: () -> Unit, onGo: (String) -> Unit) {
+    val context = LocalContext.current
+    var text by remember {
+        val clip = (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+        mutableStateOf(io.github.amruthwo.slackr.share.LinkResolver.firstUrl(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()) ?: "")
+    }
+    val url = io.github.amruthwo.slackr.share.LinkResolver.firstUrl(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Download from a link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("YouTube, Reddit, Instagram, X, Vimeo and many more. It's saved to this phone and added to Up next.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text("https://…") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { url?.let(onGo) }, enabled = url != null) { Text("Next") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

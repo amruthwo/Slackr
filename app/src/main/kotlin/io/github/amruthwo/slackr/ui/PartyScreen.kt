@@ -770,6 +770,9 @@ private fun Panel(party: Party, tab: Int, onTab: (Int) -> Unit, modifier: Modifi
     if (seen < 0 || tab == 0) seen = newest // what's there on arrival, and anything read on the tab, isn't unread
     val unread = chat.count { it.seq > seen && it.author != me.nodeId && !it.deleted }
     val adder = rememberQueueAdder()
+    // Downloads and shared files land here, and go through the same checks as files picked from the Library.
+    val pending by Parties.pendingAdds.collectAsState()
+    LaunchedEffect(pending) { if (pending.isNotEmpty()) adder.take(Parties.takePendingAdds()) }
     val dms by party.dms.collectAsState()
     var talkingTo by rememberSaveable { mutableStateOf<String?>(null) }
     var showPeople by rememberSaveable { mutableStateOf(false) }
@@ -817,6 +820,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
     val roster by party.roster.collectAsState()
     val me by party.me.collectAsState()
     val jobs by Converter.jobs.collectAsState()
+    val downloads by remember { io.github.amruthwo.slackr.share.Downloads.running(context) }.collectAsState(emptyList())
     // Dragging by a row's handle reorders a local copy; the move goes to the sequencer when the finger lifts.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var dragId by remember { mutableStateOf<String?>(null) }
@@ -904,6 +908,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
             }
         }
         if (adder.reading > 0) item { Progress("Reading ${if (adder.reading == 1) "a video" else "${adder.reading} videos"}…", null) }
+        items(downloads, key = { "dl:" + it.id }) { d -> DownloadRow(d) }
         items(jobs, key = { it.id }) { j ->
             when (j.status) {
                 Converter.Status.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -921,7 +926,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
                 }
             }
         }
-        if (playlist.items.isEmpty() && adder.reading == 0 && jobs.isEmpty()) item {
+        if (playlist.items.isEmpty() && adder.reading == 0 && jobs.isEmpty() && downloads.isEmpty()) item {
             Text("Nothing queued yet. Anyone can add videos from their Library; they play from that phone, nothing is copied.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
@@ -1001,8 +1006,20 @@ internal fun QueueAdderDialogs(a: QueueAdder) {
 /** What a row's drag handle reports to the list. */
 private class RowHandle(val start: (String) -> Unit, val drag: (Float) -> Unit, val end: () -> Unit)
 
+/** A download on its way (it carries on in the background; the notification shows it too). */
 @Composable
-private fun Progress(label: String, fraction: Float?) {
+internal fun DownloadRow(d: io.github.amruthwo.slackr.share.Download) {
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Progress(if (d.percent == null) "Getting ready to download ${d.title}…" else "Downloading ${d.title} · ${(d.percent * 100).toInt()}%", d.percent)
+        }
+        TextButton(onClick = { io.github.amruthwo.slackr.share.Downloads.cancel(context, d.id) }) { Text("Cancel") }
+    }
+}
+
+@Composable
+internal fun Progress(label: String, fraction: Float?) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (fraction == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())

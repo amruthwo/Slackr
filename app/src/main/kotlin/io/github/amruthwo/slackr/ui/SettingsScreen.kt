@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.layout.size
@@ -117,6 +123,8 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                     }
                 }
             },
+            // Full build: yt-dlp, which sites change often, and the sign-ins some sites need.
+            *(if (io.github.amruthwo.slackr.BuildConfig.LINK_DOWNLOADS) arrayOf<@Composable () -> Unit>({ TileCard("Downloads") { DownloadSettings() } }) else emptyArray()),
             {
                 TileCard("Updates") {
                     UpdateSection()
@@ -171,3 +179,45 @@ fun SettingsButton(label: String, onClick: () -> Unit) {
 internal fun SwitchMark(on: Boolean) = androidx.compose.material3.Icon(
     if (on) androidx.compose.material.icons.Icons.Rounded.Check else androidx.compose.material.icons.Icons.Rounded.Close, null,
     Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize))
+
+@Composable
+private fun DownloadSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableStateOf<String?>(null) }
+    var updating by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { version = io.github.amruthwo.slackr.share.YtDlp.version(context) }
+    Text("Share a link to Slackr, or paste one in the Library: it's saved to Movies/Slackr (sound to Music/Slackr) and added to Up next.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("yt-dlp", style = MaterialTheme.typography.bodyLarge)
+            Text(note ?: version?.let { "Version $it" } ?: "Getting ready…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.OutlinedButton(enabled = !updating, onClick = {
+            updating = true; note = "Checking…"
+            scope.launch {
+                note = runCatching { io.github.amruthwo.slackr.share.YtDlp.update(context) }.fold(
+                    { if (it) "Updated" else "Up to date" }, { "Couldn't update: ${it.message?.take(80)}" })
+                version = io.github.amruthwo.slackr.share.YtDlp.version(context)
+                updating = false
+            }
+        }) { Text("Update") }
+    }
+    Text("Sign-ins", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+    Text("Some sites only show videos to people who are signed in. Signing in here stays on this phone.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var tick by remember { mutableStateOf(0) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { tick++ }
+    io.github.amruthwo.slackr.share.Site.entries.forEach { site ->
+        val signedIn = remember(tick) { io.github.amruthwo.slackr.share.SiteCookies.isSignedIn(site) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Text(site.label + if (signedIn) " · signed in" else "", modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = {
+                if (signedIn) { io.github.amruthwo.slackr.share.SiteCookies.signOut(context, site); tick++ }
+                else launcher.launch(io.github.amruthwo.slackr.share.SiteLoginActivity.intent(context, site))
+            }) { Text(if (signedIn) "Sign out" else "Sign in") }
+        }
+    }
+}

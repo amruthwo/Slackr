@@ -202,6 +202,11 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
     implementation(libs.media3.session)
+    implementation(libs.androidx.work)
+    implementation(libs.androidx.webkit)
+    // Link downloads (full build only): yt-dlp and FFmpeg, as in AMBR.
+    "fullImplementation"(libs.youtubedl.library)
+    "fullImplementation"(libs.youtubedl.ffmpeg)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)

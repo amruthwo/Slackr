@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -336,6 +337,12 @@ object Parties {
         val me = Me.profile.value
         party.contribute(p.item.copy(contributor = io.github.amruthwo.slackr.core.Contributor(me.nodeId, me.name), sources = listOf(me.nodeId)))
     }
+
+    private val _pendingAdds = MutableStateFlow<List<Uri>>(emptyList())
+    /** Files to add to Up next (downloads and shared files), picked up by the party screen, which checks each one. */
+    val pendingAdds: StateFlow<List<Uri>> = _pendingAdds
+    fun queueLater(uris: List<Uri>) = _pendingAdds.update { it + uris }
+    fun takePendingAdds(): List<Uri> { var out = emptyList<Uri>(); _pendingAdds.update { out = it; emptyList() }; return out }
 
     /** Converts a video for everyone, then adds the copy. */
     fun convertAndAdd(context: Context, p: LocalMedia.Probed, small: Boolean) {

@@ -289,3 +289,25 @@ On devices
 - [ ] Let Up next run out: the stage folds away (and full screen ends in landscape); Start over plays from the top.
 - [ ] Landscape phone with nothing playing: no automatic full screen; chat and games use the width.
 - [ ] Hosting with nothing playing: someone asking to join still gets the prompt.
+
+## v0.1.5: downloads
+
+Automated
+- Both builds compile, lint clean, and pass the shrinker (release); the lite APK has no Python, yt-dlp or FFmpeg in it.
+- Unit and screenshot tests pass (no download runs on the JVM; WorkManager isn't started there).
+
+On devices (full build)
+- [ ] Share a YouTube link to Slackr: the sheet shows the title, channel, length and thumbnail; 720p downloads with a
+  notification (with Cancel), lands in Movies/Slackr and the Library, and in Up next when in a party.
+- [ ] Sound only: an M4A in Music/Slackr with its title and artist; plays as music in the party.
+- [ ] A Reddit share link (reddit.com/r/…/s/…) and a v.redd.it video; an Instagram reel before and after signing in.
+- [ ] Library, Download from a link: the clipboard link is filled in; the download shows in the Library and Up next
+  with its percentage, and Cancel stops it.
+- [ ] A bad link: the sheet says why, with Try again; a sign-in error offers Sign in.
+- [ ] Settings, Downloads: the yt-dlp version shows; Update works; sign in and out of a site.
+- [ ] Share a video file and several sound files from Files or Photos: copied to Movies/Music/Slackr and added.
+- [ ] Not in a party: downloads go to the Library only, and the button says so.
+
+On devices (lite build)
+- [ ] No Download from a link button or Downloads settings; sharing a link isn't offered; sharing files works.
+

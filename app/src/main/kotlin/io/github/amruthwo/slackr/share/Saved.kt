@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.amruthwo.slackr.share
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import io.github.amruthwo.slackr.party.Library
+import io.github.amruthwo.slackr.party.Parties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+
+/**
+ * Downloads and shared files are kept in the phone's own Movies/Slackr (or Music/Slackr for sound), where the
+ * gallery and music apps see them too, then go in the Library and, when you're in a party, in Up next.
+ */
+object Saved {
+    fun folder(audio: Boolean) = if (audio) "Music/Slackr" else "Movies/Slackr"
+
+    /** Copies [input] into Movies/Slackr or Music/Slackr as [name] and returns its address there. */
+    suspend fun store(context: Context, name: String, mime: String, input: InputStream): Uri = withContext(Dispatchers.IO) {
+        val audio = mime.startsWith("audio/")
+        val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(audio))
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val cr = context.contentResolver
+        val uri = cr.insert(collection, values) ?: error("Couldn't save to ${folder(audio)}")
+        try {
+            cr.openOutputStream(uri)!!.use { out -> input.use { it.copyTo(out, 1 shl 20) } }
+            cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            runCatching { cr.delete(uri, null, null) }
+            throw e
+        }
+        uri
+    }
+
+    suspend fun store(context: Context, file: File, mime: String): Uri = store(context, file.name, mime, file.inputStream())
+
+    /** A shared file, kept: the app that shared it only lets Slackr read it for a moment, and a party needs it longer. */
+    suspend fun storeShared(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
+        val cr = context.contentResolver
+        var name = "Shared ${System.currentTimeMillis()}"
+        cr.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0)?.let { name = it } }
+        val mime = cr.getType(source)?.takeIf { it.startsWith("video/") || it.startsWith("audio/") }
+            ?: if (name.substringAfterLast('.').lowercase() in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus")) "audio/mpeg" else "video/mp4"
+        store(context, name, mime, cr.openInputStream(source) ?: error("Couldn't read $name"))
+    }
+
+    /** Into the Library, and into Up next when in a party (and [toParty]). */
+    suspend fun keep(context: Context, uris: List<Uri>, toParty: Boolean) {
+        Library.addVideos(context, uris)
+        if (toParty && Parties.party.value != null) Parties.queueLater(uris)
+    }
+}
+
+/** A download in progress, for Up next and the Library (the notification shows it too). */
+data class Download(val id: java.util.UUID, val title: String, val percent: Float?, val audio: Boolean)
+
+object Downloads {
+    const val TAG = "download"
+    const val KEY_PROGRESS = "progress"
+
+    /** The quality to ask for. 720p is what plays well everywhere in a party (see Compat). */
+    enum class Quality(val label: String, val maxHeight: Int, val audio: Boolean) {
+        HD("Video, 720p", 720, false),
+        BEST("Video, up to 1080p", 1080, false),
+        SOUND("Sound only", 0, true),
+    }
+
+    fun running(context: Context): Flow<List<Download>> {
+        // (WorkManager starts with the app; screenshot tests on the JVM don't start it.)
+        val wm = runCatching { WorkManager.getInstance(context) }.getOrNull() ?: return kotlinx.coroutines.flow.flowOf(emptyList())
+        return wm.getWorkInfosByTagFlow(TAG).map { infos ->
+            infos.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }.map { w ->
+                val title = w.tags.firstOrNull { it.startsWith("title:") }?.removePrefix("title:") ?: "a link"
+                val p = w.progress.getFloat(KEY_PROGRESS, -1f)
+                Download(w.id, title, if (p >= 0) p / 100f else null, "audio" in w.tags)
+            }
+        }
+    }
+
+    fun cancel(context: Context, id: java.util.UUID) { WorkManager.getInstance(context).cancelWorkById(id) }
+}

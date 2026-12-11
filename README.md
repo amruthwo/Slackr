@@ -122,6 +122,15 @@ playing, and their buttons work for the party; a headset's play/pause button mut
 never pauses the room. Files that won't play everywhere (Ogg, Opus, WMA) can be converted to M4A. In the browser the
 same view, with lock-screen info where the browser supports it.
 
+**Downloads**: share a link to Slackr from YouTube, Reddit, Instagram, X, Vimeo or any of the thousands of sites
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) knows (or paste one in the Library). A sheet shows what it is; pick 720p
+(plays well everywhere), up to 1080p or sound only, and it downloads in the background with a notification. It's
+saved to Movies/Slackr (sound to Music/Slackr), added to your Library, and to Up next when you're in a party.
+Sharing a video or sound file to Slackr from another app does the same, without the download. Sites that need you to
+be signed in (Reddit, Instagram, X) can be signed in to from Settings, Downloads; the sign-in stays on the phone.
+yt-dlp updates from Settings when sites change. Link downloads are in the full APKs only; lite can still take shared
+files. Only download what you have the right to.
+
 **Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 
 **Privacy**: no analytics, no crash reporting, no cloud backups. Every link between phones and browsers is
