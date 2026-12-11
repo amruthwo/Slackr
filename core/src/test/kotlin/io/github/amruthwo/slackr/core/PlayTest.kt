@@ -15,12 +15,38 @@ class PlayTest {
     private var people = mutableListOf("a" to "Ana", "b" to "Ben", "c" to "Cam")
     private val secrets = HashMap<String, PlaySecret>()
     private val inks = mutableListOf<Ink>()
-    private fun runner(decks: PlayDecks = PlayDecks.bundled) = PlayRunner(nowNs = { now }, present = { people.toList() }, random = Random(7), decks = { decks }).also { r ->
+    private fun runner(decks: PlayDecks = PlayDecks.bundled) = PlayRunner(nowNs = { now }, everyone = { people.toList() }, random = Random(7), decks = { decks }, joinMs = 0).also { r ->
         r.onSecret = { id, s -> secrets[id] = s }
         r.onInk = { inks += it }
     }
     private fun PlayRunner.after(ms: Long) { now += ms * 1_000_000; tick() }
     private fun PlayRunner.play(id: String, c: PlayCmd) = cmd(id, people.first { it.first == id }.second, c)
+
+    /** Joining is optional: a window to say Join or No thanks; it begins with those in, and others can join later. */
+    @Test fun joiningIsOptional() {
+        val r = PlayRunner(nowNs = { now }, everyone = { people.toList() }, random = Random(7), joinMs = 15_000)
+        assertTrue(r.start("a", "Ana", PlayKind.BLAMR, 2, "clean", null))
+        assertEquals(PlayPhase.JOIN, r.state.phase)
+        assertEquals(listOf("a"), r.state.players, "whoever started it is in")
+        r.play("c", PlayCmd(PlayAction.PICK, pick = 0)) // not playing (yet): ignored
+        r.play("c", PlayCmd(PlayAction.PASS))
+        assertEquals(PlayPhase.JOIN, r.state.phase)
+        r.play("b", PlayCmd(PlayAction.JOIN))
+        assertEquals(PlayPhase.PICK, r.state.phase, "everyone answered: it begins")
+        assertEquals(listOf("a", "b"), r.state.options, "only those playing")
+        assertEquals(listOf("c"), r.state.passed)
+        r.play("c", PlayCmd(PlayAction.PICK, pick = 0))
+        assertTrue("c" !in r.state.acted, "watching, not playing")
+        r.play("c", PlayCmd(PlayAction.JOIN))
+        assertEquals(listOf("a", "b", "c"), r.state.players, "changed their mind: in")
+        r.end()
+
+        // Nobody joins in time: not enough for the game.
+        assertTrue(r.start("a", "Ana", PlayKind.BLAMR, 2, "clean", null))
+        r.after(16_000)
+        assertEquals(PlayPhase.OVER, r.state.phase)
+        assertTrue(r.state.result.startsWith("Not enough people joined"))
+    }
 
     @Test fun decksLoad() {
         val d = PlayDecks.bundled
@@ -78,17 +104,40 @@ class PlayTest {
 
     @Test fun fibberish() {
         val q = TriviaQuestion("Science", 2, "What is the powerhouse of the cell?", "Mitochondria", listOf("Nucleus", "Ribosome", "Golgi"))
-        val r = runner(PlayDecks(trivia = { listOf(q) }))
+        val q2 = TriviaQuestion("Geography", 2, "What is the capital of France?", "Paris", listOf("Lyon", "Nice", "Lille"))
+        val r = runner(PlayDecks(trivia = { listOf(q, q2) }))
         assertTrue(r.start("a", "Ana", PlayKind.FIB, 1, null, null))
-        assertEquals(PlayPhase.WRITE, r.state.phase)
-        r.play("a", PlayCmd(PlayAction.WRITE, text = "the mitochondria"))
-        assertEquals("That's actually the real answer! Write a fake one.", secrets["a"]?.note)
-        assertFalse("a" in r.state.acted)
-        r.play("a", PlayCmd(PlayAction.WRITE, text = "Cytoplasm"))
-        r.play("b", PlayCmd(PlayAction.WRITE, text = "The Membrane"))
-        r.play("c", PlayCmd(PlayAction.WRITE, text = "cytoplasm")) // the same fake as Ana's: one option, both wrote it
         var s = r.state
+        assertEquals(PlayPhase.WRITE, s.phase)
+        assertEquals(2, s.prompts.size, "every question of the round, up front")
+        val cell = s.prompts.indexOf(q.q); val city = 1 - cell
+        fun fakes(cellFake: String, cityFake: String) = MutableList(2) { "" }.also { it[cell] = cellFake; it[city] = cityFake }
+        // A draft isn't done; the truth (near enough) isn't a fake.
+        r.play("a", PlayCmd(PlayAction.DONE, texts = fakes("the mitochondria", "Rome")))
+        assertEquals(listOf(cell), secrets["a"]?.bad)
+        assertTrue("real answer" in secrets["a"]!!.note, secrets["a"]!!.note)
+        assertFalse("a" in r.state.acted)
+        r.play("a", PlayCmd(PlayAction.DONE, texts = fakes("Mitocondria", "Rome")))
+        assertEquals(listOf(cell), secrets["a"]?.bad, "one letter off is still the truth")
+        r.play("a", PlayCmd(PlayAction.DONE, texts = fakes("Cytoplasm", "")))
+        assertFalse("a" in r.state.acted, "needs an answer for each")
+        r.play("a", PlayCmd(PlayAction.DONE, texts = fakes("Cytoplasm", "Rome")))
+        assertTrue("a" in r.state.acted)
+        r.play("a", PlayCmd(PlayAction.WRITE, texts = fakes("Cytoplasm", "Rome")))
+        assertFalse("a" in r.state.acted, "editing again: not done any more")
+        r.play("a", PlayCmd(PlayAction.DONE, texts = fakes("Cytoplasm", "Rome")))
+        r.play("b", PlayCmd(PlayAction.DONE, texts = fakes("The Membrane", "Marseille")))
+        assertEquals(PlayPhase.WRITE, r.state.phase)
+        r.play("c", PlayCmd(PlayAction.WRITE, texts = fakes("cytoplasm", ""))) // a draft: counts when time's up, and the same fake as Ana's
+        r.after(200_000)
+        s = r.state
         assertEquals(PlayPhase.PICK, s.phase)
+        // The guessing runs in the order they were written.
+        assertEquals(0, s.step)
+        if (s.prompt != q.q) { // Paris came first: get through it
+            r.after(25_000); r.after(8_000); s = r.state
+        }
+        assertEquals(q.q, s.prompt)
         val truth = s.options.indexOf("Mitochondria")
         val cyto = s.options.indexOf("Cytoplasm")
         val membrane = s.options.indexOf("The Membrane")
@@ -105,9 +154,22 @@ class PlayTest {
         assertEquals(setOf("a", "c"), s.authors[cyto].toSet())
         // Ana: truth 200 + fooled Ben 100. Cam: fooled Ben 100. Ben: fooled Cam 100.
         assertEquals(mapOf("a" to 300, "b" to 100, "c" to 100), s.gained)
-        r.after(10_000)
+        while (r.state.phase != PlayPhase.OVER) r.after(30_000)
         assertEquals(PlayPhase.OVER, r.state.phase, "out of questions")
-        assertEquals(listOf("a"), r.state.winners)
+    }
+
+    @Test fun fibberishKnowsTheTruth() {
+        val q = TriviaQuestion("Music", 1, "Who sang Hey Jude?", "The Beatles", listOf("The Kinks", "The Who"))
+        assertTrue(Fib.isTruth("beatles", q))
+        assertTrue(Fib.isTruth("The Beetles", q))
+        assertTrue(Fib.isTruth("the beatles!", q))
+        assertTrue(Fib.isTruth("The Beatles band", q))
+        assertFalse(Fib.isTruth("The Byrds", q))
+        assertFalse(Fib.isTruth("Beach Boys", q))
+        val short = TriviaQuestion("Math", 1, "2+2?", "4", listOf("5"))
+        assertTrue(Fib.isTruth("4", short))
+        assertFalse(Fib.isTruth("5", short), "short answers need to match exactly")
+        assertFalse(Fib.isTruth("40", short))
     }
 
     @Test fun sketchy() {
@@ -267,7 +329,9 @@ class PlayTest {
         assertTrue(r.start("a", "Ana", PlayKind.BINGEO, null, null, null))
         assertNull(secrets["d"])
         people += "d" to "Dee"
-        val sent = r.joined("d", "Dee")
+        assertTrue(r.joined("d", "Dee").isEmpty(), "arriving isn't joining the game")
+        assertNull(secrets["d"])
+        val sent = r.play("d", PlayCmd(PlayAction.JOIN))
         assertNotNull(secrets["d"])
         assertEquals(secrets["d"], sent.filterIsInstance<PlaySecret>().single())
         // Reconnecting gets the same card back, not a new one.

@@ -187,6 +187,9 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     // The video's share of the screen when someone has dragged it, while watching and while playing a game.
     var watchSplit by rememberSaveable { mutableStateOf<Float?>(null) }
     var gamesSplit by rememberSaveable { mutableStateOf<Float?>(null) }
+    // Landscape: the panel's share of the width, set by dragging the handle beside the video (one for games, one for the rest).
+    var watchSide by rememberSaveable { mutableStateOf<Float?>(null) }
+    var gamesSide by rememberSaveable { mutableStateOf<Float?>(null) }
     var resizing by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { unturn() } }
     fun exitFull() { fullPref = false; unturn() }
@@ -294,12 +297,28 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
             // The panel gets a third of the width, but never less than fits a row (title, Play now, menu).
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 // Playing a game: the game gets the room, the video steps aside.
-                val panel by androidx.compose.animation.core.animateDpAsState(
-                    if (tab == GAMES_TAB && !watchAlong) maxOf(420.dp, maxWidth * 0.5f) else maxOf(340.dp, maxWidth * 0.32f), label = "panel")
+                val games = tab == GAMES_TAB && !watchAlong
+                val side = if (games) gamesSide else watchSide
+                val target = when {
+                    side != null -> maxWidth * side
+                    games -> maxOf(420.dp, maxWidth * 0.5f)
+                    else -> maxOf(340.dp, maxWidth * 0.32f)
+                }.coerceAtMost(maxWidth - 160.dp)
+                val animated by androidx.compose.animation.core.animateDpAsState(target, label = "panel")
+                val panel = if (resizing) target else animated
+                val total = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
+                val maxW = maxWidth
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
                         Stage(party, full = false, onFullScreen = ::enterFull)
                     }
+                    SplitHandle(vertical = false,
+                        onDrag = { dx ->
+                            val now = (if (games) gamesSide else watchSide) ?: (panel.value / maxW.value)
+                            val next = (now - dx / total).coerceIn(0.25f, 0.75f)
+                            if (games) gamesSide = next else watchSide = next
+                        },
+                        onDragging = { resizing = it })
                     Panel(party, tab, { tab = it }, Modifier.width(panel).fillMaxHeight())
                 }
             }
@@ -339,6 +358,8 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                 }
             }
         }
+        // Someone started a game: join, or carry on watching.
+        GameInvite(party, Modifier.align(Alignment.TopCenter).padding(12.dp)) { tab = GAMES_TAB }
         }
         }
     }
@@ -899,7 +920,11 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(io.github.amruthwo.slackr.core.countWords(playlist.items.size, playlist.items.count { it.isAudio }), style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-                // Icons only (room for a save-playlist button later); filled while looping.
+                // Keep it for another party (the Library's Playlists): what's on this phone.
+                var saving by remember { mutableStateOf(false) }
+                IconButton(onClick = { saving = true }, modifier = Modifier.size(40.dp)) { Icon(Glyphs.PlaylistAdd, "Save as a playlist") }
+                if (saving) SavePlaylistDialog(party, playlist.items) { saving = false }
+                // Icons only; filled while looping.
                 androidx.compose.material3.FilledTonalIconToggleButton(playlist.loop, enabled = perms.canControl,
                     onCheckedChange = { Parties.command(CmdAction.SET_LOOP, loop = it) }, modifier = Modifier.size(40.dp)) {
                     Icon(Glyphs.Repeat, if (playlist.loop) "Looping Up next: tap to stop" else "Loop Up next")
@@ -1432,15 +1457,84 @@ private fun IdleBar(party: Party, canControl: Boolean, onAdd: (() -> Unit)?) {
 
 /** The grip between the video and the panel: drag it to make the video bigger or smaller. */
 @Composable
-private fun SplitHandle(onDrag: (Float) -> Unit, onDragging: (Boolean) -> Unit) {
+private fun SplitHandle(onDrag: (Float) -> Unit, onDragging: (Boolean) -> Unit, vertical: Boolean = true) {
     val state = androidx.compose.foundation.gestures.rememberDraggableState(onDrag)
     Box(
-        Modifier.fillMaxWidth().height(14.dp)
-            .draggable(state, androidx.compose.foundation.gestures.Orientation.Vertical,
+        (if (vertical) Modifier.fillMaxWidth().height(14.dp) else Modifier.fillMaxHeight().width(14.dp))
+            .draggable(state, if (vertical) androidx.compose.foundation.gestures.Orientation.Vertical else androidx.compose.foundation.gestures.Orientation.Horizontal,
                 onDragStarted = { onDragging(true) }, onDragStopped = { onDragging(false) })
             .semantics { contentDescription = "Resize the video" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+        Box((if (vertical) Modifier.size(width = 36.dp, height = 4.dp) else Modifier.size(width = 4.dp, height = 36.dp))
+            .clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
     }
+}
+
+/**
+ * A game just started (a party game's join window, or the first vote of Trivial Dispute): asks this person to join
+ * or carry on watching. Hidden once they answer, and for whoever started it.
+ */
+@Composable
+private fun GameInvite(party: Party, modifier: Modifier, onJoin: () -> Unit) {
+    val p by party.play.collectAsState()
+    val g by party.game.collectAsState()
+    val me by party.me.collectAsState()
+    var answered by rememberSaveable { mutableStateOf("") }
+    val playAsk = p.running && p.phase == io.github.amruthwo.slackr.core.PlayPhase.JOIN && me.nodeId !in p.players && me.nodeId !in p.passed
+    val triviaAsk = g.running && g.phase == io.github.amruthwo.slackr.core.GamePhase.VOTING && g.round <= 1 && me.nodeId != g.startedBy &&
+        me.nodeId !in g.votes && me.nodeId !in g.passed
+    val id = if (playAsk) p.gameId else if (triviaAsk) g.gameId else ""
+    androidx.compose.animation.AnimatedVisibility(id.isNotEmpty() && id != answered, modifier = modifier,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically(), exit = androidx.compose.animation.fadeOut()) {
+        val who = if (playAsk) p.names[p.startedBy] else g.names[g.startedBy]
+        val what = if (playAsk) io.github.amruthwo.slackr.core.PlayKind.title(p.kind) else "Trivial Dispute"
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp,
+            modifier = Modifier.widthIn(max = 420.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("${who ?: "Someone"} started $what", style = MaterialTheme.typography.titleMedium)
+                Text("Join in, or keep watching. You can join later from Games.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        answered = id
+                        if (playAsk) party.playCmd(io.github.amruthwo.slackr.core.PlayCmd(io.github.amruthwo.slackr.core.PlayAction.JOIN, gameId = id))
+                        onJoin()
+                    }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) { FitText("Join") }
+                    OutlinedButton(onClick = {
+                        answered = id
+                        if (playAsk) party.playCmd(io.github.amruthwo.slackr.core.PlayCmd(io.github.amruthwo.slackr.core.PlayAction.PASS, gameId = id))
+                        else party.gameCmd(io.github.amruthwo.slackr.core.GameCmd(io.github.amruthwo.slackr.core.GameAction.PASS))
+                    }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) { FitText("No thanks") }
+                }
+            }
+        }
+    }
+}
+
+/** Saves Up next as a playlist in this phone's Library: the files that are on this phone (the rest live on other phones). */
+@Composable
+private fun SavePlaylistDialog(party: Party, items: List<io.github.amruthwo.slackr.core.Item>, onDone: () -> Unit) {
+    val mesh by party.mesh.collectAsState()
+    val (entries, elsewhere) = remember(items) { io.github.amruthwo.slackr.party.Playlists.keepable(items) }
+    var name by rememberSaveable { mutableStateOf(mesh?.name.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Save as a playlist") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(name, { name = it.take(60) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(when {
+                    entries.isEmpty() -> "None of these are on this phone, so there's nothing to keep. Whoever added them can save them."
+                    elsewhere == 0 -> "Keeps all ${entries.size} in your Library, under Playlists."
+                    else -> "Keeps the ${entries.size} on this phone in your Library, under Playlists. The other $elsewhere are on other phones: whoever added them can save them."
+                }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { io.github.amruthwo.slackr.party.Playlists.save(name, entries); onDone() },
+                enabled = entries.isNotEmpty() && name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
 }

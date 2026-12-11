@@ -65,6 +65,8 @@ data class GameState(
     /** OVER: who won (ties share it). */
     val winners: List<String> = emptyList(),
     val daily: Daily = Daily(),
+    /** Said no thanks: watching, not waited for. */
+    val passed: List<String> = emptyList(),
     /** The last round, worth double. */
     val final: Boolean = false,
     /** REVEAL: right answers in a row, and how long each person took to answer (ms). */
@@ -81,7 +83,8 @@ data class GameState(
 }
 
 @Serializable
-enum class GameAction { START, VOTE, ANSWER, END, DISPUTE }
+/** PASS: no thanks, just watching (not waited for); JOIN: changed their mind. */
+enum class GameAction { START, VOTE, ANSWER, END, DISPUTE, PASS, JOIN }
 
 @Serializable
 enum class AwardKind { CHAMPION, SHARPSHOOTER, ON_FIRE, QUICK_DRAW, SLOW_AND_STEADY, CONFIDENTLY_WRONG, LITIGATOR, SHOWED_UP }
@@ -189,6 +192,18 @@ class TriviaGame(
         over()
     }
 
+    /** No thanks (watching: the round doesn't wait for their vote), or joining after all. */
+    @Synchronized
+    fun pass(nodeId: String, name: String, out: Boolean) {
+        val s = state
+        if (!s.running || (out && nodeId in players) || (out == (nodeId in s.passed))) return
+        set(s.copy(passed = if (out) s.passed + nodeId else s.passed - nodeId, names = s.names + (nodeId to name)))
+        if (out && s.phase == GamePhase.VOTING) {
+            val all = present().filter { it !in state.passed }
+            if (all.isNotEmpty() && all.all { it in state.votes }) startRound()
+        }
+    }
+
     /** "I dispute this": once per question each, during the reveal. Changes nothing, and says so. */
     @Synchronized
     fun dispute(nodeId: String, name: String, questionId: String) {
@@ -205,7 +220,7 @@ class TriviaGame(
         if (s.phase != GamePhase.VOTING || category !in s.categories) return
         players += nodeId
         set(s.copy(votes = s.votes + (nodeId to category), names = s.names + (nodeId to name)))
-        val all = present()
+        val all = present().filter { it !in state.passed }
         if (all.isNotEmpty() && all.all { it in state.votes }) startRound()
     }
 

@@ -75,7 +75,14 @@ during them) there are eight party games, from trivia to drawing to movie bingo.
 - **No video needed:** with nothing playing (a games night, or after Up next runs out) the video area folds into a slim
   bar with Play or Start over, and chat and games get the whole screen.
 - **Library:** add folders (subfolders stay as folders) or single videos once, then browse or search them in
-  every party and tap to add to Up next.
+  every party and tap to add to Up next. A bar at the bottom splits it into Videos, Music, Podcasts (anything in a
+  folder named Podcasts or Audiobooks) and Playlists.
+- **Saved playlists:** the save button next to Loop and Shuffle in Up next keeps the night's playlist in your Library
+  for another party (the files on your phone; the rest are on the phones that added them).
+- **Resize the video:** drag the handle between the video and the panel, on Android and in browsers, in portrait and
+  landscape. Double-click it in a browser to go back to the usual size.
+- **Storage settings:** where downloads go (folders under Movies, Music, Podcasts or Download), how big the cache of
+  other people's videos may grow, clearing it, and keeping what's in it as files in your Library.
 - **A welcome tour**, which you can replay from Settings.
 - **Material 3 Expressive look:** button-group tabs in the four brand colors (Chat, Up next, Library, Games) that
   grow and change shape when chosen, a shape-morphing hero on Home, a wavy progress bar while playing, bouncy
@@ -96,12 +103,16 @@ midnight.
 About 5,000 questions from the Open Trivia Database, on the phone, so it works offline. The video keeps playing,
 and nobody has to play.
 
-**More games**, with the same cast, announcer, countdown and awards. Everyone plays on their own phone or browser:
+**More games**, with the same cast, announcer, countdown and awards. Everyone plays on their own phone or browser.
+Joining is optional: when someone starts a game, a card over the video asks Join or No thanks, and anyone watching
+can join later from Games. The games fit under the video without scrolling where they can:
 - **Blamr**: "Who's most likely to…?" Everyone votes for someone in the room; side with the room to score.
 - **Wouldja Rathr**: two choices, no fence-sitting. Points for picking the side the room picks, and an award for the
   two people who agreed most.
-- **Fibberish**: write a fake answer to a real trivia question, then find the truth among everyone's fakes. Points
-  for the truth, and for everyone your fake fools.
+- **Fibberish**: each round, write fake answers to three real trivia questions (change them until you tap Done; once
+  everyone's done the clock stops), then find the truth among everyone's fakes, one question after another. Points
+  for the truth, and for everyone your fake fools. A fake that's really the answer, or one letter off it, is caught.
+  The game's length is the number of rounds.
 - **Sketchy**: take turns drawing a word while everyone else guesses; letters show as time runs out, and quicker
   guesses score more.
 - **Spyfail** (3+ people): everyone is told the place except the spy. Ask each other questions, call a vote, and
@@ -134,8 +145,9 @@ yt-dlp updates from Settings when sites change. Link downloads are in the full A
 files. Only download what you have the right to.
 
 **Adding from a browser**: iPhones and laptops can add too, from Up next: "Add from this device" uploads a video or
-sound file, and "Download a link" has the phone they joined through download it (when that phone has the full app).
-That phone keeps the file in Movies/Slackr or Music/Slackr and serves it; it's listed as added by the person in the
+sound file, and "Download a link" asks the party in chat: a card with the title, length and picture, where any phone
+with the full app can tap Accept to download it (moderators can Decline, and the asker can Cancel). Progress shows
+on the card and in the browser. That phone keeps the file in Movies/Slackr or Music/Slackr and serves it; it's listed as added by the person in the
 browser, and moderated mode, mutes and suggestions apply to them as to anyone. Files that wouldn't play everywhere are
 converted first.
 

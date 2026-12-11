@@ -117,8 +117,8 @@ private val INFO: Map<String, GameInfo> = linkedMapOf(
         "Two choices, no fence-sitting. Pick the side the room picks to score.",
         listOf(Triple("Quick", 6, null), Triple("Standard", 10, null), Triple("Long", 15, null)), listOf("Clean", "Spicy (18+)")),
     PlayKind.FIB to GameInfo("Fibber", "ish", BrandColors.Yellow, BrandColors.Red, BrandColors.Yellow, Pose.SMUG, 2,
-        "Write a fake answer to a real question, then find the truth among everyone's lies. Points for the truth, and for everyone you fool.",
-        listOf(Triple("Quick", 4, null), Triple("Standard", 6, null), Triple("Long", 8, null))),
+        "Write fake answers to three real questions, then find the truth among everyone's lies. Points for the truth, and for everyone you fool.",
+        listOf(Triple("1 round", 1, null), Triple("2 rounds", 2, null), Triple("3 rounds", 3, null))),
     PlayKind.SKETCHY to GameInfo("Sketch", "y", BrandColors.Blue, BrandColors.Green, BrandColors.Blue, Pose.WAVE, 2,
         "Take turns drawing a word while everyone else guesses. Quicker guesses score more.",
         listOf(Triple("Quick", 1, 60), Triple("Standard", 1, 80), Triple("Long", 2, 80))) { "${it.first} · ${it.second}× each" },
@@ -160,14 +160,24 @@ internal fun PlayTab(party: Party, view: String, onView: (String) -> Unit, modif
     val confetti = remember { ConfettiState() }
     val mayStart = perms.muted == null && (perms.isMod || perms.mode == io.github.amruthwo.slackr.core.PartyMode.OPEN)
     val profileOf = { id: String -> roster.firstOrNull { it.profile.nodeId == id }?.profile }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+    // A short panel (under the video): the game drops its big logo and its drawing fits what's left, so it needn't scroll.
+    val compact = maxHeight < 600.dp
+    val roomFor = maxHeight
     val ctx = PlayCtx(party, p, secret?.takeIf { it.gameId == p.gameId }, me.nodeId, font, buzz, confetti, still,
         colorOf = { id -> (profileOf(id)?.color ?: ProfileColor.SLATE).castColor() },
         nameOf = { id -> p.names[id] ?: profileOf(id)?.name ?: "?" },
         avatarOf = { id -> profileOf(id)?.let { it.emoji to it.color } ?: ("🙂" to ProfileColor.SLATE) },
-        people = roster.size)
-    Box(modifier.fillMaxSize()) {
+        people = roster.size, compact = compact, height = roomFor)
+    androidx.compose.runtime.CompositionLocalProvider(LocalCompactGame provides compact) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
+                // Joining is optional: asked first, and anyone watching can join part way.
+                p.running && (p.phase == PlayPhase.JOIN || me.nodeId !in p.players) -> {
+                    PlayHeader(ctx)
+                    JoinIn(ctx)
+                }
                 p.running -> {
                     PlayHeader(ctx)
                     key(p.gameId, p.phase, p.round, p.lead) {
@@ -190,6 +200,33 @@ internal fun PlayTab(party: Party, view: String, onView: (String) -> Unit, modif
         }
         Confetti(confetti, Modifier.fillMaxSize())
     }
+    }
+    }
+}
+
+/** The game has a short panel (under the video): cards and such come smaller. */
+private val LocalCompactGame = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** The join window (who's in so far), or watching a game that's on: Join, or No thanks. */
+@Composable
+private fun JoinIn(c: PlayCtx) {
+    val p = c.p
+    val inIt = c.me in p.players
+    val joining = p.phase == PlayPhase.JOIN
+    val names = p.players.map(c.nameOf)
+    Text(when {
+        joining && inIt -> "You're in. Waiting for the others to say whether they're playing."
+        joining -> "${c.nameOf(p.startedBy)} started ${PlayKind.title(p.kind)}. Want to play?"
+        else -> "${PlayKind.title(p.kind)} is on. You're watching; join any time."
+    }, style = MaterialTheme.typography.bodyLarge)
+    Text("Playing: " + names.joinToString(", ").ifEmpty { "nobody yet" }, style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!inIt) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { c.buzz.tap(); c.cmd(PlayCmd(PlayAction.JOIN)) }, shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.weight(1f).height(48.dp)) { FitText("Join") }
+        if (joining && c.me !in p.passed) OutlinedButton(onClick = { c.cmd(PlayCmd(PlayAction.PASS)) }, shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.weight(1f).height(48.dp)) { FitText("No thanks") }
+    }
 }
 
 /** What every game screen needs. */
@@ -197,6 +234,10 @@ private class PlayCtx(
     val party: Party, val p: PlayState, val secret: PlaySecret?, val me: String, val font: FontFamily, val buzz: Buzz,
     val confetti: ConfettiState, val still: Boolean, val colorOf: (String) -> Color, val nameOf: (String) -> String,
     val avatarOf: (String) -> Pair<String, ProfileColor>, val people: Int,
+    /** A short panel: smaller headers and cards. */
+    val compact: Boolean = false,
+    /** The whole height the game has. */
+    val height: androidx.compose.ui.unit.Dp = 800.dp,
 ) {
     fun cmd(c: PlayCmd) = party.playCmd(c.copy(gameId = c.gameId ?: p.gameId.ifEmpty { null }))
     val reveal get() = p.phase == PlayPhase.REVEAL
@@ -322,21 +363,25 @@ private fun PlayHeader(c: PlayCtx) {
             delay(100)
         }
     }
-    val phase = when (p.kind) {
+    val phase = if (p.phase == PlayPhase.JOIN) "Who's playing?" else when (p.kind) {
         PlayKind.BLAMR -> if (c.reveal) "The verdict" else "Point a finger"
         PlayKind.RATHR -> if (c.reveal) "The room says" else "Pick a side"
-        PlayKind.FIB -> when (p.phase) { PlayPhase.WRITE -> "Write a fake answer"; PlayPhase.PICK -> "Find the truth"; else -> "The truth" }
+        PlayKind.FIB -> when (p.phase) {
+            PlayPhase.WRITE -> "Write fake answers"
+            PlayPhase.PICK -> "Question ${p.step + 1} of ${p.prompts.size} · Find the truth"
+            else -> "Question ${p.step + 1} of ${p.prompts.size} · The truth"
+        }
         PlayKind.SKETCHY -> when (p.phase) { PlayPhase.CHOOSE -> "${c.nameOf(p.lead)} draws next"; PlayPhase.DRAW -> if (p.lead == c.me) "You're drawing" else "Guess the drawing"; else -> "It was…" }
         PlayKind.SPYFAIL -> when (p.phase) { PlayPhase.TALK -> "Find the spy"; PlayPhase.PICK -> "Vote"; PlayPhase.LAST -> "The spy's last chance"; else -> "Unmasked" }
         PlayKind.CARDS -> when (p.phase) { PlayPhase.PLAY -> if (p.lead == c.me) "You're the judge" else "${c.nameOf(p.lead)} judges"; PlayPhase.JUDGE -> "Judging"; else -> "The winner" }
         else -> "Watch and mark"
     }
-    val turn = when (p.kind) { PlayKind.BINGEO -> ""; PlayKind.SKETCHY -> "Turn ${p.round} · "; else -> "Round ${p.round} of ${p.rounds} · " }
+    val turn = if (p.phase == PlayPhase.JOIN) "" else when (p.kind) { PlayKind.BINGEO -> ""; PlayKind.SKETCHY -> "Turn ${p.round} · "; else -> "Round ${p.round} of ${p.rounds} · " }
     val secs = (left + 999) / 1000
     Column {
-        GameLogo(g.a, g.b, g.ca, g.cb, c.font, 22.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            Text(turn + phase, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (!c.compact) GameLogo(g.a, g.b, g.ca, g.cb, c.font, 22.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (c.compact) 0.dp else 4.dp)) {
+            Text((if (c.compact) PlayKind.title(p.kind) + " · " else "") + turn + phase, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (p.phaseMs > 0) Text(if (secs >= 60) "${secs / 60}:${"%02d".format(secs % 60)}" else "$secs", fontFamily = c.font, fontSize = 22.sp,
                 color = if (left < 5_000 && !c.reveal) BrandColors.Red else MaterialTheme.colorScheme.onSurface)
@@ -432,6 +477,49 @@ private fun Waiting(c: PlayCtx, who: String, text: String) {
     }
 }
 
+/**
+ * Fibberish's writing: a fake for each of the round's questions, all on one screen. Edits go to the host as a
+ * draft (so they count if time runs out); Done says you're finished, and changing anything after takes it back.
+ */
+@Composable
+private fun FibWrite(c: PlayCtx) {
+    val p = c.p
+    val drafts = c.secret?.drafts.orEmpty()
+    val texts = remember(p.gameId, p.round) { androidx.compose.runtime.mutableStateListOf(*Array(p.prompts.size) { drafts.getOrElse(it) { "" } }) }
+    var edits by remember(p.gameId, p.round) { mutableIntStateOf(0) }
+    LaunchedEffect(edits) {
+        if (edits == 0) return@LaunchedEffect
+        delay(700)
+        c.cmd(PlayCmd(PlayAction.WRITE, texts = texts.toList()))
+    }
+    val done = c.acted()
+    val bad = c.secret?.bad.orEmpty()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    if (!c.compact) Announcer(p.quip, Pose.SMUG)
+    p.prompts.forEachIndexed { i, q ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${i + 1}. ${p.hints.getOrNull(i).orEmpty().ifEmpty { "Trivia" }}".uppercase(), style = MaterialTheme.typography.labelSmall,
+                color = BrandColors.Red, fontWeight = FontWeight.Bold)
+            Text(q, style = if (c.compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(texts.getOrElse(i) { "" }, { v -> if (i < texts.size) { texts[i] = v.take(60); edits++ } },
+                placeholder = { Text("A fake answer that sounds real") }, singleLine = true, isError = i in bad,
+                supportingText = if (i in bad) { { Text("That's the real answer! Write a fake one.") } } else null,
+                shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = if (i < p.prompts.size - 1) ImeAction.Next else ImeAction.Done),
+                keyboardActions = KeyboardActions(onNext = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }, onDone = { focus.clearFocus() }))
+        }
+    }
+    val ready = texts.all { it.isNotBlank() }
+    Button(onClick = {
+        c.buzz.yes(); focus.clearFocus(); edits = 0
+        c.cmd(PlayCmd(PlayAction.DONE, texts = texts.toList()))
+    }, enabled = ready && !done, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+        FitText(if (done) "Done. Change an answer to take it back." else "Done")
+    }
+    c.secret?.note?.takeIf { it.isNotEmpty() && bad.isEmpty() }?.let { Text(it, color = BrandColors.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+    Status("${p.acted.size} of ${p.players.size.coerceAtLeast(1)} done.")
+}
+
 // ------------------------------------------------------------------ Blamr
 
 @Composable
@@ -495,14 +583,8 @@ private fun Rathr(c: PlayCtx) {
 @Composable
 private fun Fib(c: PlayCtx) {
     val p = c.p
+    if (p.phase == PlayPhase.WRITE) { FibWrite(c); return }
     PromptCard(p.hint.ifEmpty { "Trivia" }, p.prompt, BrandColors.Red, c.font, c.still || p.phase != PlayPhase.WRITE)
-    if (p.phase == PlayPhase.WRITE) {
-        TextEntry("A fake answer that sounds real", "Fib", true) { c.buzz.tap(); c.cmd(PlayCmd(PlayAction.WRITE, text = it)) }
-        c.secret?.note?.takeIf { it.isNotEmpty() }?.let { Text(it, color = BrandColors.Red, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
-        Status(if (c.acted()) "Locked in (you can change it). ${p.acted.size} of ${c.people} written." else "${p.acted.size} of ${c.people} written.")
-        Announcer(p.quip, Pose.SMUG)
-        return
-    }
     if (c.reveal) Announcer(p.quip, Pose.SMUG)
     var mine by remember { mutableIntStateOf(-1) }
     val picked = p.picks[c.me] ?: mine.takeIf { it >= 0 }
@@ -569,7 +651,7 @@ private fun Sketchy(c: PlayCtx) {
     val board by c.party.ink.collectAsState()
     var color by rememberSaveable { mutableIntStateOf(0) }
     var width by rememberSaveable { mutableIntStateOf(1) }
-    DrawingCanvas(c, board, drawing = artist && p.phase == PlayPhase.DRAW, color = color, width = WIDTHS[width])
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DrawingCanvas(c, board, drawing = artist && p.phase == PlayPhase.DRAW, color = color, width = WIDTHS[width]) }
     if (artist && p.phase == PlayPhase.DRAW) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
             INK.forEachIndexed { i, col ->
@@ -630,7 +712,9 @@ private fun DrawingCanvas(c: PlayCtx, board: InkBoard, drawing: Boolean, color: 
     LaunchedEffect(drawing) { while (drawing) { delay(60); flush() } }
     fun pt(o: Offset) = listOf((o.x / size.width * 1000).toInt().coerceIn(0, 1000), (o.y / size.height * 1000).toInt().coerceIn(0, 1000))
     val strokes = if (board.gameId == p.gameId && board.round == p.round) board.strokes else emptyList()
-    Box(Modifier.fillMaxWidth().widthIn(max = 460.dp).aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(Color.White)
+    // Square, as big as fits: the width, or the height left under the header, word and guess box.
+    Box(Modifier.widthIn(max = minOf(460.dp, (c.height - 230.dp).coerceAtLeast(160.dp))).fillMaxWidth().aspectRatio(1f)
+        .clip(RoundedCornerShape(16.dp)).background(Color.White)
         .border(2.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
         .then(if (!drawing) Modifier else Modifier.pointerInput(p.round) {
             detectDragGestures(
@@ -783,10 +867,10 @@ private fun BlackCard(prompt: String, answer: List<String>, need: Int, font: Fon
 
 @Composable
 private fun WhiteCard(lines: List<String>, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, order: String = "",
-                      by: String = "", win: Boolean = false, dim: Boolean = false) {
+                      by: String = "", win: Boolean = false, dim: Boolean = false, short: Boolean = LocalCompactGame.current) {
     Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp), color = Color.White,
         border = BorderStroke(if (selected || win) 3.dp else 2.dp, when { win -> BrandColors.Green; selected -> BrandColors.Blue; else -> MaterialTheme.colorScheme.outlineVariant }),
-        shadowElevation = 2.dp, modifier = modifier.heightIn(min = 92.dp).alpha(if (dim) 0.55f else 1f)) {
+        shadowElevation = 2.dp, modifier = modifier.heightIn(min = if (short) 60.dp else 92.dp).alpha(if (dim) 0.55f else 1f)) {
         Box(Modifier.padding(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 lines.forEach { Text(it, color = CardBlack, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp) }

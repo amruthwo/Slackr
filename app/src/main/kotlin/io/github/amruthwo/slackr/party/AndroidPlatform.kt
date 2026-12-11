@@ -42,10 +42,10 @@ class AndroidPlatform(context: Context) : Platform {
 
     companion object {
         @Volatile private var shared: io.github.amruthwo.slackr.core.net.RelayCache? = null
-        /** The videos this phone passes on or plays from others (SPEC §6.2): 2 GB, least recently used go first. */
+        /** The videos this phone passes on or plays from others (SPEC §6.2): 2 GB unless changed in Settings, least recently used go first. */
         fun cache(app: Context) = shared ?: synchronized(this) {
             shared ?: io.github.amruthwo.slackr.core.net.RelayCache(java.io.File(app.cacheDir, "relay"),
-                io.github.amruthwo.slackr.core.net.RelayCache.DEFAULT_BYTES) { Log.i("Party", it) }.also { shared = it }
+                io.github.amruthwo.slackr.Prefs.cacheGb.toLong() shl 30) { Log.i("Party", it) }.also { shared = it }
         }
     }
 }

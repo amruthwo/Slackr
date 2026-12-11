@@ -49,4 +49,30 @@ class DriftTest {
         d.newMedia()
         assertEquals(0, d.seekMisses)
     }
+
+    /**
+     * Seeks that land well but are needed again every two seconds (the player's reported position slips): after three
+     * it holds normal speed and stops seeking, unless it's far off; a new file starts fresh.
+     */
+    @Test fun holdsStillWhenSeeksKeepComing() {
+        val d = DriftController()
+        var t = 0L
+        repeat(3) {
+            assertIs<DriftController.Action.Seek>(d.update(-500.0, 10_000 + t, t))
+            t += 1_600
+            d.update(-20.0, 10_000 + t, t) // landed well
+            t += 500
+        }
+        // The fourth would be a hitch again: hold still instead.
+        val held = d.update(-500.0, 20_000, t)
+        assertTrue(held == DriftController.Action.None || held == DriftController.Action.SetSpeed(1.0f))
+        assertTrue(d.calm)
+        t += 2_000
+        assertEquals(DriftController.Action.None, d.update(-900.0, 22_000, t))
+        // Really far off: it still seeks.
+        t += 2_000
+        assertIs<DriftController.Action.Seek>(d.update(-6_000.0, 24_000, t))
+        d.newMedia()
+        assertTrue(!d.calm)
+    }
 }

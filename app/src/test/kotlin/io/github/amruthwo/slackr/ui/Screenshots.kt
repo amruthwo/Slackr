@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -139,6 +140,8 @@ class Screenshots {
         override fun postChat(msg: io.github.amruthwo.slackr.core.ChatMsg) {}
         override fun react(msgId: String, emoji: String) {}
         override fun deleteChat(msgId: String) {}
+        override fun postAsk(msgId: String, ask: io.github.amruthwo.slackr.core.LinkAsk) {}
+        override fun answerAsk(answer: io.github.amruthwo.slackr.core.AskAnswer) {}
         override fun typing() {}
         override fun burst(emoji: String) {}
         override val mod = MutableStateFlow(io.github.amruthwo.slackr.core.ModState(owner = "host"))
@@ -242,7 +245,7 @@ class Screenshots {
         demoParty().also { it.play.value = p; it.secret.value = s; it.ink.value = ink }
     private fun ps(kind: String, phase: String, round: Int = 2, rounds: Int = 10, ms: Long = 20_000) = io.github.amruthwo.slackr.core.PlayState(
         version = 4, gameId = "p", kind = kind, phase = phase, startedBy = "host", round = round, rounds = rounds,
-        deadlineMeshNs = 1_000_000_000L + ms * 600_000, phaseMs = ms, names = gameNames)
+        deadlineMeshNs = 1_000_000_000L + ms * 600_000, phaseMs = ms, names = gameNames, players = gameNames.keys.toList())
 
     @Test fun gamesList() = shot("20-games") { GamesTab(demoParty()) }
 
@@ -263,6 +266,26 @@ class Screenshots {
             lead = "a2", hint = "_ _ _ _ _", acted = listOf("w1"),
             feed = listOf(io.github.amruthwo.slackr.core.FeedLine("host", "snake?", "guess"), io.github.amruthwo.slackr.core.FeedLine("a3", "is close", "close"),
                 io.github.amruthwo.slackr.core.FeedLine("w1", "got it!", "right"))), ink = board))
+    }
+
+    /** Under the video on a phone: a short panel, and the game still fits without scrolling. */
+    @Test fun sketchyShort() = shot("22s-sketchy-short") {
+        val wave = (0..40).flatMap { i -> listOf(150 + i * 18, (500 + 220 * kotlin.math.sin(i / 5.0)).toInt()) }
+        val board = io.github.amruthwo.slackr.core.InkBoard("p", 3, listOf(io.github.amruthwo.slackr.core.Ink("p", 3, 1, 2, 6, wave, full = true)))
+        androidx.compose.foundation.layout.Column {
+            // Where the video would be.
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(240.dp).background(androidx.compose.ui.graphics.Color.Black))
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(470.dp)) {
+                GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.SKETCHY, io.github.amruthwo.slackr.core.PlayPhase.DRAW, round = 3, rounds = 1, ms = 80_000).copy(
+                    lead = "a2", hint = "_ _ _ _ _", acted = listOf("w1")), ink = board))
+            }
+        }
+    }
+
+    /** Someone started a game: who's in so far, and Join or No thanks. */
+    @Test fun joinWindow() = shot("22j-join") {
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.FIB, io.github.amruthwo.slackr.core.PlayPhase.JOIN, ms = 15_000).copy(
+            players = listOf("host", "a2"))))
     }
 
     @Test fun rathr() = shot("23-rathr") {
@@ -355,6 +378,19 @@ class Screenshots {
         ))
         shot("16-library") { LibraryTab(rememberQueueAdder()) }
     }
+
+    @Test fun playlists() {
+        io.github.amruthwo.slackr.party.Library.showForScreenshots(io.github.amruthwo.slackr.core.LibraryState())
+        fun e(t: String, audio: Boolean = false) = io.github.amruthwo.slackr.party.Playlists.Entry(t, "content://x/$t", audio)
+        io.github.amruthwo.slackr.party.Playlists.showForScreenshots(listOf(
+            io.github.amruthwo.slackr.party.Playlists.Saved("1", "Friday Films", listOf(e("Demo Day"), e("Llama keynote"), e("Bloopers reel"))),
+            io.github.amruthwo.slackr.party.Playlists.Saved("2", "Road trip songs", (1..14).map { e("Song $it", true) }),
+        ))
+        shot("16p-playlists") { PlaylistsPreview() }
+    }
+
+    /** The Library opened on its Playlists section. */
+    @Composable private fun PlaylistsPreview() = LibraryTab(rememberQueueAdder(), startSection = 3)
 
     private val wifi = WifiCredentials("DIRECT-sl-Slackr-Maple", "otter-river-pickle")
     private val invite = Invite("abcdefghijklmnopqrstuvwxyz", "k".repeat(43), "Friday Films", wifi.ssid, wifi.passphrase, "192.168.49.1")

@@ -31,6 +31,11 @@ class DriftController(
     private val catchUpDelta: Double = 0.08,
     /** Once seeks have missed twice running, seek again only beyond this. */
     private val giveUpSeekingMs: Double = 4000.0,
+    /** This many seeks within [stormWindowMs], each landing well and yet needed again: the player's clock can't be trusted. */
+    private val stormSeeks: Int = 3,
+    private val stormWindowMs: Long = 20_000,
+    /** Then hold normal speed and seek only beyond [giveUpSeekingMs] for this long (doubling each time it happens again). */
+    private val calmMs: Long = 60_000,
 ) {
     sealed interface Action {
         data class SetSpeed(val speed: Float) : Action
@@ -53,6 +58,13 @@ class DriftController(
     var seekMisses = 0
         private set
 
+    private val recentSeeks = ArrayDeque<Long>()
+    private var calmUntilMs = Long.MIN_VALUE / 2
+    private var calmFor = calmMs
+    /** Holding still: corrections kept making it worse (each seek is a hitch you can hear). */
+    var calm = false
+        private set
+
     /**
      * @param errorMs actual minus expected position; positive means this device is ahead.
      * @param expectedMs where the device should be right now.
@@ -73,7 +85,30 @@ class DriftController(
         }
 
         val mag = abs(errorMs)
-        val seekAbove = if (seekMisses >= 2) giveUpSeekingMs else seekThresholdMs
+        calm = nowMs < calmUntilMs
+        val seekAbove = if (seekMisses >= 2 || calm) giveUpSeekingMs else seekThresholdMs
+        if (!calm && mag > seekAbove) {
+            while (recentSeeks.isNotEmpty() && nowMs - recentSeeks.first() > stormWindowMs) recentSeeks.removeFirst()
+            if (recentSeeks.size >= stormSeeks && seekAbove < giveUpSeekingMs) {
+                // Seeks keep landing well and still the error comes straight back: the position this player reports
+                // drifts (seen on Samsung phones playing music). Chasing it is a hitch every two seconds; hold still.
+                calmUntilMs = nowMs + calmFor
+                calmFor = minOf(calmFor * 2, 8 * calmMs)
+                recentSeeks.clear()
+                calm = true
+                direction = 0
+                fast = false
+                return if (currentSpeed != 1.0f) { currentSpeed = 1.0f; Action.SetSpeed(1.0f) } else Action.None
+            }
+            recentSeeks.addLast(nowMs)
+        }
+        if (calm) {
+            if (mag <= giveUpSeekingMs) {
+                direction = 0
+                fast = false
+                return if (currentSpeed != 1.0f) { currentSpeed = 1.0f; Action.SetSpeed(1.0f) } else Action.None
+            }
+        }
         if (mag > seekAbove) {
             lastSeekAtMs = nowMs
             pendingSeekLearn = true
@@ -114,5 +149,5 @@ class DriftController(
     }
 
     /** A new file: whether it seeks accurately is learned afresh. */
-    fun newMedia() { seekMisses = 0 }
+    fun newMedia() { seekMisses = 0; recentSeeks.clear(); calmUntilMs = Long.MIN_VALUE / 2; calm = false }
 }

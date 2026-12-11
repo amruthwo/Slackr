@@ -276,8 +276,8 @@ function connect() {
       case 'dm': receiveDm(m); break;
       case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); renderAdds(); Games.render(); } break;
       case 'held': link = 'held'; render(); break;
-      case 'game': Games.onState(m); break;
-      case 'play': Play.onState(m); break;
+      case 'game': Games.onState(m); renderInvite(); break;
+      case 'play': Play.onState(m); renderInvite(); break;
       case 'secret': Play.onSecret(m); break;
       case 'ink': Play.onInk(m); break;
       case 'roster': {
@@ -800,8 +800,9 @@ function addedWord() {
 function jobLine(j) {
   const pct = j.percent >= 0 ? ` · ${Math.round(j.percent)}%` : '';
   if (j.state === 'failed') return `Couldn't add ${j.title}: ${j.error || 'something went wrong'}`;
-  if (j.state === 'done') return j.kind === 'download' ? `Downloaded: ${j.title}` : `${addedWord()}: ${j.title}`;
+  if (j.state === 'done') return j.kind === 'download' || j.kind === 'ask' ? `Downloaded: ${j.title}` : `${addedWord()}: ${j.title}`;
   if (j.kind === 'upload') return `Sending ${j.title}${pct}`;
+  if (j.kind === 'ask') return `Asked the party in chat: ${j.title}`;
   if (j.kind === 'download') return j.percent >= 0 ? `Downloading ${j.title}${pct}` : `Getting ready to download ${j.title}…`;
   if (j.kind === 'convert') return `Converting ${j.title} so it plays everywhere${pct}`;
   return `Adding ${j.title}…`;
@@ -1169,6 +1170,70 @@ const seek = $('#seek');
 seek.addEventListener('input', () => { dragging = true; showControls(true); if (state) $('#pos').textContent = fmt(state.durationMs * seek.value / 1000); });
 seek.addEventListener('change', () => { dragging = false; if (state) cmd('SEEK', { positionMs: Math.round(state.durationMs * seek.value / 1000) }); showControls(); });
 
+// The handle between the video and the panel. Remembered apart for games and for everything else, and for
+// portrait (the video's height) and landscape (the panel's width).
+const splitSizes = (() => { try { return JSON.parse(localStorage.getItem('slackr.split') || '{}'); } catch (e) { return {}; } })();
+const wide = () => matchMedia('(orientation: landscape) and (min-width: 640px)').matches;
+const splitKey = () => (document.body.classList.contains('gaming') ? 'games' : 'watch') + (wide() ? 'W' : 'P');
+function applySplit() {
+  const v = splitSizes[splitKey()], stage = $('#stage'), panel = $('#panel');
+  stage.style.maxHeight = !wide() && v ? v + 'px' : '';
+  panel.style.width = wide() && v ? v + 'px' : '';
+}
+(() => {
+  const h = $('#split'); let start = null;
+  h.addEventListener('pointerdown', (e) => {
+    h.setPointerCapture(e.pointerId); h.classList.add('dragging'); document.body.classList.add('resizing');
+    start = { x: e.clientX, y: e.clientY, size: wide() ? $('#panel').getBoundingClientRect().width : $('#stage').getBoundingClientRect().height };
+  });
+  h.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const main = $('#main').getBoundingClientRect();
+    splitSizes[splitKey()] = wide()
+      ? Math.round(Math.min(main.width - 160, Math.max(260, start.size - (e.clientX - start.x))))
+      : Math.round(Math.min(main.height - 160, Math.max(90, start.size + (e.clientY - start.y))));
+    applySplit();
+  });
+  const end = () => {
+    if (!start) return; start = null; h.classList.remove('dragging'); document.body.classList.remove('resizing');
+    try { localStorage.setItem('slackr.split', JSON.stringify(splitSizes)); } catch (e) { /* private browsing */ }
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', () => { delete splitSizes[splitKey()]; applySplit(); end(); }); // back to the usual size
+  matchMedia('(orientation: landscape) and (min-width: 640px)').addEventListener('change', applySplit);
+})();
+
+// Someone started a game: a card over the video asks to join or carry on watching. Gone once answered.
+let inviteAnswered = '';
+function renderInvite() {
+  const p = Play.state(), g = Games.state();
+  const playAsk = Play.running() && p.phase === 'JOIN' && !(p.players || []).includes(nodeId) && !(p.passed || []).includes(nodeId);
+  const triviaAsk = !!g.gameId && g.phase === 'VOTING' && (g.round || 0) <= 1 && g.startedBy !== nodeId &&
+    !(g.votes || {})[nodeId] && !(g.passed || []).includes(nodeId);
+  const id = playAsk ? p.gameId : triviaAsk ? g.gameId : '';
+  let box = $('#invite');
+  if (!id || id === inviteAnswered) { if (box) box.classList.add('hidden'); return; }
+  if (!box) {
+    box = document.createElement('div'); box.id = 'invite'; box.className = 'invite'; box.setAttribute('role', 'dialog');
+    document.body.appendChild(box);
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const s = box.dataset;
+      inviteAnswered = s.id; box.classList.add('hidden');
+      if (b.dataset.a === 'join') { if (s.kind === 'play') Play.cmd({ action: 'JOIN', gameId: s.id }); showTab('games'); }
+      else if (s.kind === 'play') Play.cmd({ action: 'PASS', gameId: s.id });
+      else send({ t: 'gameCmd', action: 'PASS' });
+    });
+  }
+  if (box.dataset.id === id && !box.classList.contains('hidden')) return;
+  const who = esc(((playAsk ? p.names : g.names) || {})[playAsk ? p.startedBy : g.startedBy] || 'Someone');
+  const what = playAsk ? ({ blamr: 'Blamr', rathr: 'Rathr', fib: 'Fibberish', sketchy: 'Sketchy', spyfail: 'Spyfail', cards: 'Crimes Against Productivity', bingeo: 'Bingeo' }[p.kind] || 'a game') : 'Trivial Dispute';
+  box.dataset.id = id; box.dataset.kind = playAsk ? 'play' : 'trivia';
+  box.innerHTML = `<b>${who} started ${what}</b><span>Join in, or keep watching. You can join later from Games.</span>
+    <div class="invite-row"><button class="primary" data-a="join">Join</button><button class="ghost" data-a="pass">No thanks</button></div>`;
+  box.classList.remove('hidden');
+}
+
 // Chat (with People inside it, behind the strip of faces) · Up next · Games: a button group, one brand color each.
 let tab = 'chat';
 function showTab(name) {
@@ -1180,6 +1245,7 @@ function showTab(name) {
   $('#tab-people-wrap').classList.toggle('hidden', tab !== 'people');
   $('#tab-games').classList.toggle('hidden', tab !== 'games');
   document.body.classList.toggle('gaming', tab === 'games' && !Play.watchAlong()); // the video steps aside for the game (style.css), except for Bingeo
+  applySplit();
   if (tab === 'games') Games.render();
   if (tab === 'chat') { chatSeen = lastSeq(); scrollChat(true); }
   renderUnread();
@@ -1257,14 +1323,31 @@ function renderChat() {
     const pic = im ? `<img class="chat-img" src="/img/${esc(im.hash)}?a=${MEDIA_TOKEN}" alt="" loading="lazy" data-act="pic"
       style="aspect-ratio:${im.width > 0 && im.height > 0 ? Math.min(2.5, Math.max(0.5, im.width / im.height)) : 4 / 3}">` : '';
     const ref = m.videoRef ? `<button class="vref" data-act="vref">${svg('play')}${fmt(m.videoRef.positionMs)}${state && state.itemId === m.videoRef.itemId || !m.videoRef.title ? '' : ` · ${esc(m.videoRef.title)}`}</button>` : '';
+    const card = m.ask ? askCard(m.ask, mine) : '';
     const reacts = Object.entries(m.reactions || {}).map(([e, w]) => `<button class="react ${w.includes(nodeId) ? 'mine' : ''}" data-act="react" data-e="${esc(e)}">${esc(e)}${w.length > 1 ? ` ${w.length}` : ''}</button>`).join('');
     return `<div class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}" data-id="${esc(m.msgId)}">
       ${mine ? '' : `<div class="msg-av">${first ? avatar(p, 'sm') : ''}</div>`}
-      <div class="msg-col">${head}<div class="bubble ${!mine && mentionsMe(m.text) ? 'mentioned' : ''} ${pic && !m.text ? 'pic-only' : ''}">${quote}${pic}${m.text ? `<div class="msg-text">${chatHtml(m.text)}</div>` : ''}${ref}</div>
+      <div class="msg-col">${head}<div class="bubble ${!mine && mentionsMe(m.text) ? 'mentioned' : ''} ${pic && !m.text ? 'pic-only' : ''}">${quote}${pic}${m.text ? `<div class="msg-text">${chatHtml(m.text)}</div>` : ''}${ref}${card}</div>
       ${reacts ? `<div class="reacts">${reacts}</div>` : ''}</div></div>`;
   }).join('') : '<div class="empty">Say hi! Type @1:23 to point at a moment in the video.</div>';
   scrollChat(stick);
   renderUnread();
+}
+// A download request (from a browser: phones take it on with Accept). Who asked can cancel; moderators can decline.
+const QUALITY = { LOW: '360p', SD: '480p', HD: '720p', BEST: '1080p', SOUND: 'Sound' };
+function askCard(a, mine) {
+  const name = a.title || a.url.replace(/^https?:\/\/(www\.)?/, '');
+  const meta = [QUALITY[a.quality] || a.quality, a.durationMs > 0 ? fmt(a.durationMs) : ''].filter(Boolean).join(' · ');
+  const status = a.state === 'open' ? (mine ? 'Waiting for a phone to download it…' : 'Waiting for a phone to download it.')
+    : a.state === 'taken' ? `${esc(a.takenName)} is downloading it${a.percent >= 0 ? ` · ${Math.round(a.percent)}%` : '…'}`
+    : a.state === 'done' ? `${esc(a.takenName)} downloaded it.` : esc(a.error || 'Not downloaded.');
+  const bar = a.state === 'taken' ? `<div class="ask-bar"><i style="width:${a.percent >= 0 ? a.percent : 0}%"></i></div>` : '';
+  const active = a.state === 'open' || a.state === 'taken';
+  const btns = active && (mine || isMod(nodeId)) ? `<div class="ask-btns">${mine ? '<button class="ask-no" data-act="ask-cancel">Cancel</button>' : '<button class="ask-no" data-act="ask-decline">Decline</button>'}</div>` : '';
+  return `<div class="ask"><div class="ask-q">Can someone download this?</div><div class="ask-row">
+    <div class="ask-thumb">${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : svg('play')}</div>
+    <div class="ask-info"><b>${esc(name)}</b><span>${esc(meta)}</span></div></div>
+    <div class="ask-status">${status}</div>${bar}${btns}</div>`;
 }
 function renderTyping() {
   const now = Date.now();
@@ -1508,6 +1591,8 @@ chatList.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const m = chatMsgs.get(b.closest('.msg[data-id]').dataset.id); if (!m) return;
   if (b.dataset.act === 'react') send({ t: 'react', msgId: m.msgId, emoji: b.dataset.e });
+  if (b.dataset.act === 'ask-cancel') send({ t: 'askAnswer', msgId: m.msgId, action: 'cancel' });
+  if (b.dataset.act === 'ask-decline') send({ t: 'askAnswer', msgId: m.msgId, action: 'decline' });
   if (b.dataset.act === 'vref' && m.videoRef) {
     userStart();
     if (state && state.itemId === m.videoRef.itemId) cmd('SEEK', { positionMs: m.videoRef.positionMs });

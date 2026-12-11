@@ -195,6 +195,8 @@ class PartyHost(
             io.github.amruthwo.slackr.core.GameAction.VOTE -> trivia.vote(p.nodeId, p.name, cmd.category ?: return)
             io.github.amruthwo.slackr.core.GameAction.ANSWER -> trivia.answer(p.nodeId, p.name, cmd.questionId ?: return, cmd.pick ?: return)
             io.github.amruthwo.slackr.core.GameAction.DISPUTE -> trivia.dispute(p.nodeId, p.name, cmd.questionId ?: return)
+            io.github.amruthwo.slackr.core.GameAction.PASS -> trivia.pass(p.nodeId, p.name, out = true)
+            io.github.amruthwo.slackr.core.GameAction.JOIN -> trivia.pass(p.nodeId, p.name, out = false)
             io.github.amruthwo.slackr.core.GameAction.END ->
                 if (p.nodeId == trivia.state.startedBy || moderation.isMod(p.nodeId)) trivia.end()
         }
@@ -202,7 +204,7 @@ class PartyHost(
 
     // The other party games: one game at a time, trivia included.
     private val plays = io.github.amruthwo.slackr.core.PlayRunner(nowNs = platform::nowNs,
-        present = { _roster.value.map { it.profile.nodeId to it.profile.name } })
+        everyone = { _roster.value.map { it.profile.nodeId to it.profile.name } })
     private val _play = MutableStateFlow(io.github.amruthwo.slackr.core.PlayState())
     override val play: StateFlow<io.github.amruthwo.slackr.core.PlayState> = _play
     private val _secret = MutableStateFlow<io.github.amruthwo.slackr.core.PlaySecret?>(null)
@@ -219,7 +221,11 @@ class PartyHost(
                 note("${p.name} started ${io.github.amruthwo.slackr.core.PlayKind.title(cmd.kind)}.")
             io.github.amruthwo.slackr.core.PlayAction.END ->
                 if (p.nodeId == plays.state.startedBy || moderation.isMod(p.nodeId)) plays.end()
-            else -> if (moderation.muted(p.nodeId) == null || cmd.action != io.github.amruthwo.slackr.core.PlayAction.GUESS) plays.cmd(p.nodeId, p.name, cmd)
+            else -> if (moderation.muted(p.nodeId) == null || cmd.action != io.github.amruthwo.slackr.core.PlayAction.GUESS) {
+                // Joining part way: their cards (or role, or word) and the drawing so far.
+                val catchUp = plays.cmd(p.nodeId, p.name, cmd)
+                if (p.nodeId != _me.value.nodeId) catchUp.forEach { m -> sessions[p.nodeId]?.send(m) }
+            }
         }
     }
 
@@ -321,7 +327,7 @@ class PartyHost(
     /** A playlist command from [from], as the rules allow: done, turned into a suggestion, or dropped. */
     private fun playlistCmd(from: Profile, cmd: Cmd) {
         // Added for a browser behind [from]: theirs, under their rules. Anyone else's id is ignored.
-        val forWeb = cmd.forNodeId?.takeIf { cmd.action == CmdAction.ADD }?.let { browserBehind(from, it) }
+        val forWeb = cmd.forNodeId?.takeIf { cmd.action == CmdAction.ADD }?.let { browserBehind(from, it) ?: askedFor(from, it) }
         if (cmd.forNodeId != null && cmd.action == CmdAction.ADD && forWeb == null) return
         val who = forWeb ?: from
         when (moderation.playlist(who.nodeId, cmd.action)) {
@@ -463,6 +469,22 @@ class PartyHost(
     override fun postChat(msg: ChatMsg) { room.post(msg, _me.value)?.let(::chatChanged) }
     override fun react(msgId: String, emoji: String) { room.react(msgId, emoji, _me.value.nodeId)?.let(::chatChanged) }
     override fun deleteChat(msgId: String) { room.delete(msgId, _me.value.nodeId, isHost = true)?.let(::chatChanged) }
+    override fun postAsk(msgId: String, ask: io.github.amruthwo.slackr.core.LinkAsk) = askFrom(_me.value, io.github.amruthwo.slackr.core.AskPost(msgId, ask))
+    override fun answerAsk(answer: io.github.amruthwo.slackr.core.AskAnswer) = answerFrom(_me.value, answer)
+
+    /** A browser's download request, from the phone it joined through. */
+    private fun askFrom(from: Profile, p: io.github.amruthwo.slackr.core.AskPost) {
+        val browser = browserBehind(from, p.ask.forNodeId) ?: return
+        if (!moderation.chat(browser.nodeId)) return
+        room.postAsk(p.msgId, p.ask, browser)?.let(::chatChanged)
+    }
+
+    private fun answerFrom(from: Profile, a: io.github.amruthwo.slackr.core.AskAnswer) {
+        val asker = room.find(a.msgId)?.ask?.let { browserBehind(from, it.forNodeId) != null } == true
+        room.answerAsk(a.msgId, from, a.action, a.percent, a.error, canDecline = from.nodeId == _me.value.nodeId || moderation.isMod(from.nodeId),
+            forAsker = asker)
+            ?.let(::chatChanged)
+    }
     override fun typing() = broadcast(Typing(_me.value.nodeId))
     override fun burst(emoji: String) { if (allowBurst(_me.value.nodeId)) broadcast(Burst(emoji, _me.value.nodeId)) }
 
@@ -508,6 +530,10 @@ class PartyHost(
     }
 
     /** [forId], if it's a browser that joined through [from]'s phone (straight to this one, when [from] is the host). */
+    /** [from] took on browser [forId]'s download request, so it adds the result for them (wherever that browser joined). */
+    private fun askedFor(from: Profile, forId: String): Profile? =
+        if (room.tookFor(from.nodeId, forId)) sessions[forId]?.takeIf { it.web }?.profile else null
+
     private fun browserBehind(from: Profile, forId: String): Profile? {
         val p = sessions[forId]?.takeIf { it.web } ?: return null
         val behind = if (from.nodeId == _me.value.nodeId) p !is Remote else (p as? Remote)?.parent == from.nodeId
@@ -640,6 +666,7 @@ class PartyHost(
     private fun left(nodeId: String, peer: Peer) {
         if (sessions.remove(nodeId, peer)) {
             sequencer.leave(nodeId)
+            room.reopenAsks(nodeId).forEach(::chatChanged)
             refreshRoster()
         }
     }
@@ -670,6 +697,8 @@ class PartyHost(
             is ChatMsg -> if (moderation.chat(from.nodeId)) room.post(msg, from)?.let(::chatChanged)
             is React -> if (moderation.muted(from.nodeId) == null) room.react(msg.msgId, msg.emoji, from.nodeId)?.let(::chatChanged)
             is ChatDelete -> room.delete(msg.msgId, from.nodeId, isHost = moderation.isMod(from.nodeId))?.let(::chatChanged)
+            is io.github.amruthwo.slackr.core.AskPost -> askFrom(from, msg)
+            is io.github.amruthwo.slackr.core.AskAnswer -> answerFrom(from, msg)
             is Typing -> if (moderation.muted(from.nodeId) == null) {
                 _typing.value = _typing.value + (from.nodeId to System.currentTimeMillis())
                 broadcast(Typing(from.nodeId), except = from.nodeId)

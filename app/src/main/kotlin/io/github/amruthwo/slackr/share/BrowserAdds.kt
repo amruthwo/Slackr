@@ -23,7 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What this phone does for the browsers that joined through it (see [WebAdds]): keeps the files they upload and
- * downloads the links they send (full build), in Movies/Slackr or Music/Slackr, and adds them for them.
+ * asks the party to download the links they send: a card in chat that any phone able to download takes on (see
+ * [io.github.amruthwo.slackr.core.LinkAsk] and [AskTaker]).
  */
 class BrowserAdds(private val app: Context) : WebAdds {
     private class Entry(
@@ -31,10 +32,13 @@ class BrowserAdds(private val app: Context) : WebAdds {
         @Volatile var state: String = "running", @Volatile var error: String? = null,
         @Volatile var workId: UUID? = null, @Volatile var convertId: String? = null,
         @Volatile var finishedAt: Long = 0,
+        /** The chat card, for a link asked of the party. */
+        @Volatile var askId: String? = null,
         val startedAt: Long = System.nanoTime(),
     )
 
-    override val links get() = YtDlp.available
+    // Any phone in the party might download it, not just this one.
+    override val links get() = true
 
     override fun upload(by: String, name: String, mime: String, length: Long, input: InputStream): WebJob {
         check(Parties.party.value != null) { "This phone isn't in the party any more" }
@@ -46,13 +50,23 @@ class BrowserAdds(private val app: Context) : WebAdds {
         return addFor(app, uri, by, name.substringBeforeLast('.')).let { view(it) }
     }
 
+    /** Asks the party (a card in chat) to download [url] for browser [by]; it shows what it is first, if this phone can tell. */
     override fun link(by: String, url: String, quality: String): WebJob {
-        check(links) { "This phone can't download links" }
-        check(Parties.party.value?.roster?.value?.any { it.profile.nodeId == by } == true) { "Join the party first" }
+        val party = Parties.party.value ?: error("This phone isn't in the party any more")
+        check(party.roster.value.any { it.profile.nodeId == by }) { "Join the party first" }
         val q = runCatching { Downloads.Quality.valueOf(quality) }.getOrDefault(Downloads.Quality.HD)
-        val e = Entry("dl-" + UUID.randomUUID(), by, url, "download")
-        e.workId = DownloadWorker.enqueue(app, url, null, q, toParty = true, forNodeId = by)
+        val e = Entry("ask-" + UUID.randomUUID(), by, url, "ask")
         put(e)
+        scope.launch {
+            val p = if (YtDlp.available) kotlinx.coroutines.withTimeoutOrNull(12_000) {
+                runCatching { YtDlp.info(app, url, q.maxHeight.takeIf { it > 0 } ?: 720) }.getOrNull()
+            } else null
+            p?.title?.let { e.title = it }
+            val id = io.github.amruthwo.slackr.core.party.newMsgId()
+            e.askId = id
+            Parties.party.value?.postAsk(id, io.github.amruthwo.slackr.core.LinkAsk(url, q.name, forNodeId = by,
+                title = p?.title.orEmpty(), durationMs = (p?.durationSec ?: 0) * 1000L, thumb = p?.thumbnail.orEmpty()))
+        }
         return view(e)
     }
 
@@ -66,6 +80,7 @@ class BrowserAdds(private val app: Context) : WebAdds {
         val e = entries[id]?.takeIf { it.by == by } ?: return
         e.workId?.let { WorkManager.getInstance(app).cancelWorkById(it) }
         e.convertId?.let { Converter.cancel(it) }
+        e.askId?.let { Parties.party.value?.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(it, "cancel")) }
         finish(e, "failed", "Cancelled")
     }
 
@@ -84,6 +99,17 @@ class BrowserAdds(private val app: Context) : WebAdds {
                     else -> percent = w.progress.getFloat(Downloads.KEY_PROGRESS, -1f)
                 }
             }
+        }
+        if (e.kind == "ask" && e.state == "running") {
+            val a = e.askId?.let { id -> Parties.party.value?.chat?.value?.firstOrNull { it.msgId == id } }?.ask
+            when (a?.state) {
+                null, io.github.amruthwo.slackr.core.LinkAsk.OPEN -> {}
+                io.github.amruthwo.slackr.core.LinkAsk.TAKEN -> { e.kind = "download"; percent = a.percent }
+                // The phone that downloaded it adds it for them: its "added" entry is on that phone, so this one is done.
+                io.github.amruthwo.slackr.core.LinkAsk.DONE -> finish(e, "done")
+                else -> finish(e, "failed", a.error ?: "Nobody could download it")
+            }
+            if (a?.title?.isNotEmpty() == true) e.title = a.title
         }
         e.convertId?.let { cid ->
             val j = Converter.jobs.value.firstOrNull { it.id == cid }

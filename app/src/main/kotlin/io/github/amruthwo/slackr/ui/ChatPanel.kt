@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -338,6 +340,7 @@ private fun Message(
                         }
                         m.image?.let { ChatPicture(party, it, Modifier.padding(bottom = if (m.text.isEmpty()) 0.dp else 6.dp)) }
                         if (m.text.isNotEmpty()) Text(chatText(m.text, names, accent), style = MaterialTheme.typography.bodyMedium)
+                        m.ask?.let { AskCard(party, m.msgId, it, canDecline = isHost) }
                         m.videoRef?.let { ref ->
                             val here = ref.itemId == currentItem
                             Surface(
@@ -484,6 +487,63 @@ private fun PinnedBar(m: ChatMsg, canUnpin: Boolean, onUnpin: () -> Unit) {
                     overflow = TextOverflow.Ellipsis)
             }
             if (canUnpin) IconButton(onClick = onUnpin) { Icon(Icons.Rounded.Close, "Unpin") }
+        }
+    }
+}
+
+/**
+ * A browser asking the party to download a link (see [io.github.amruthwo.slackr.core.LinkAsk]): what it is, and Accept
+ * for phones that can download it; the host and moderators can decline it.
+ */
+@Composable
+private fun AskCard(party: Party, msgId: String, a: io.github.amruthwo.slackr.core.LinkAsk, canDecline: Boolean) {
+    val L = io.github.amruthwo.slackr.core.LinkAsk
+    val thumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, a.thumb) {
+        val u = a.thumb.ifEmpty { null } ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8_000; c.readTimeout = 8_000
+                c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        }
+    }
+    val quality = runCatching { io.github.amruthwo.slackr.share.Downloads.Quality.valueOf(a.quality).short }.getOrDefault(a.quality)
+    Column(Modifier.padding(top = 2.dp).widthIn(min = 220.dp)) {
+        Text("Can someone download this?", style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            Box(Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center) {
+                thumb?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize()) }
+                    ?: Icon(Glyphs.Play, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.padding(start = 10.dp).weight(1f, fill = false)) {
+                Text(a.title.ifEmpty { a.url.removePrefix("https://").removePrefix("http://").removePrefix("www.") }, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(quality, a.durationMs.takeIf { it > 0 }?.let { Chat.format(it) }).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val status = when (a.state) {
+            L.OPEN -> if (io.github.amruthwo.slackr.share.AskTaker.canTake) null else "Waiting for a phone that can download it."
+            L.TAKEN -> "${a.takenName} is downloading it" + if (a.percent >= 0) " · ${a.percent.toInt()}%" else "…"
+            L.DONE -> "${a.takenName} downloaded it."
+            else -> a.error ?: "Not downloaded."
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+        if (a.state == L.TAKEN) {
+            if (a.percent >= 0) androidx.compose.material3.LinearProgressIndicator(progress = { a.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+        val accept = a.state == L.OPEN && io.github.amruthwo.slackr.share.AskTaker.canTake
+        val decline = a.active && canDecline
+        if (accept || decline) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (accept) androidx.compose.material3.Button(onClick = { party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(msgId, "take")) },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF2EB67D), contentColor = Color.White),
+                modifier = Modifier.weight(1f).height(40.dp)) { io.github.amruthwo.slackr.ui.FitText("Accept") }
+            if (decline) androidx.compose.material3.Button(onClick = { party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(msgId, "decline")) },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFE01E5A), contentColor = Color.White),
+                modifier = Modifier.weight(1f).height(40.dp)) { io.github.amruthwo.slackr.ui.FitText("Decline") }
         }
     }
 }

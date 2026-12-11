@@ -67,14 +67,34 @@ try:
     ok(wait(laptop, "playlist.items.some((i) => i.title === 'Downloaded from example.com')", 15), "the downloaded video lands in Up next")
     ok(laptop.js("playlist.items.find((i) => i.title === 'Downloaded from example.com').contributor.nodeId === nodeId"), "and it's theirs")
     ok(laptop.js("document.querySelector('.add-link').classList.contains('hidden')"), "the link box closes after sending")
+    # The request went to chat as a card: anyone sees what it is and who downloaded it.
+    card = "[...document.querySelectorAll('#chat-list .ask')].find((e) => e.textContent.includes('Downloaded from example.com'))"
+    ok(wait(laptop, f"!!{card}"), "the request is a card in chat")
+    ok(wait(phone, f"!!{card}", 8), "everyone sees it (the phone behind the bridge too)")
+    ok(wait(laptop, f"{card}.textContent.includes('Spicy Walrus downloaded it')", 8), "the card says who downloaded it")
+
+    # A link nobody takes: it waits, and whoever asked can cancel it from the card.
+    laptop.js("document.querySelector('[data-act=add-link]').click()")
+    laptop.js("document.querySelector('#add-url').value = 'https://nobody.example.org/v'")
+    laptop.js("document.querySelector('.add-link').requestSubmit()")
+    waiting = "[...document.querySelectorAll('#chat-list .ask')].find((e) => e.textContent.includes('nobody.example.org'))"
+    ok(wait(laptop, f"!!{waiting} && {waiting}.textContent.includes('Waiting for a phone')", 8), "a request nobody has taken says it's waiting")
+    ok(phone.js(f"!{waiting}.querySelector('[data-act=ask-cancel]')"), "only whoever asked can cancel it")
+    time.sleep(2)
+    laptop.js(f"{waiting}.querySelector('[data-act=ask-cancel]').click()")
+    ok(wait(laptop, f"{waiting}.textContent.includes('Cancelled')"), "cancelled from the card")
+    laptop.js("document.querySelector('.tab[data-tab=chat]').click()"); time.sleep(0.5)
+    laptop.screenshot(os.path.join(out, "ask-card.png"))
+    laptop.js("document.querySelector('.tab[data-tab=next]').click()")
 
     # 3. A link that fails: said plainly, and dismissable.
     laptop.js("document.querySelector('[data-act=add-link]').click()")
     laptop.js("document.querySelector('#add-url').value = 'https://example.com/fail'")
     laptop.js("document.querySelector('.add-link').requestSubmit()")
     ok(wait(laptop, "[...document.querySelectorAll('.add-job.failed')].some((e) => e.textContent.includes('This video is private'))", 10), "a failed download says why")
-    laptop.js("document.querySelector('.add-job.failed [data-act=add-hide]').click()")
-    ok(not laptop.js("!!document.querySelector('.add-job.failed')"), "and can be dismissed")
+    priv = "[...document.querySelectorAll('.add-job.failed')].find((e) => e.textContent.includes('This video is private'))"
+    laptop.js(f"{priv}.querySelector('[data-act=add-hide]').click()")
+    ok(not laptop.js(f"!!{priv}"), "and can be dismissed")
     laptop.screenshot(os.path.join(out, "adds-laptop.png"))
 
     # 4. Moderated: the upload becomes a suggestion, under their name.

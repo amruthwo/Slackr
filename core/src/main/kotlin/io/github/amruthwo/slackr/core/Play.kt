@@ -47,11 +47,13 @@ object PlayPhase {
     const val TALK = "TALK"
     /** Spyfail: caught, the spy has one guess at the place. */
     const val LAST = "LAST"
-    /** Fibberish: write a fake answer. */
+    /** Fibberish: write a fake answer to each of the round's questions ([PlayState.prompts]). */
     const val WRITE = "WRITE"
     /** Sketchy: the artist picks a word, then draws it. */
     const val CHOOSE = "CHOOSE"
     const val DRAW = "DRAW"
+    /** Before it begins: everyone is asked Join or No thanks ([PlayState.players] so far). */
+    const val JOIN = "JOIN"
     const val OVER = "OVER"
 }
 
@@ -62,14 +64,20 @@ object PlayAction {
     const val PICK = "PICK"
     /** [PlayCmd.texts]: cards from your hand. */
     const val PLAY = "PLAY"
-    /** [PlayCmd.text]: your fake answer. */
+    /** Fibberish, [PlayCmd.texts]: your fake answers so far, one per question (a draft: you can still change them). */
     const val WRITE = "WRITE"
+    /** Fibberish, [PlayCmd.texts]: your fake answers, and you're done (everyone done: on to the guessing). */
+    const val DONE = "DONE"
     /** [PlayCmd.text]: a guess at the drawing. Spyfail: [PlayCmd.pick], the spy's guess at the place. */
     const val GUESS = "GUESS"
     /** [PlayCmd.pick]: a square on your Bingeo card (tap again to unmark). */
     const val MARK = "MARK"
     /** Spyfail: call a vote. */
     const val ACCUSE = "ACCUSE"
+    /** Play in this game (in the join window, or any time after: you're dealt in). */
+    const val JOIN = "JOIN"
+    /** No thanks: keep watching. */
+    const val PASS = "PASS"
 }
 
 /** A line in a game's running feed (Sketchy's guesses, Bingeo's marks). [kind]: guess, right, close, mark. */
@@ -130,6 +138,14 @@ data class PlayState(
     val awards: List<PlayAward> = emptyList(),
     /** The announcer's line, picked by the host so everyone reads the same one. */
     val quip: String = "",
+    /** Fibberish: this round's questions (written all at once) and their categories; [step], the one being guessed. */
+    val prompts: List<String> = emptyList(),
+    val hints: List<String> = emptyList(),
+    val step: Int = 0,
+    /** Who's playing (joining is optional); the rest just watch. */
+    val players: List<String> = emptyList(),
+    /** Said no thanks (in the join window; they can still join later). */
+    val passed: List<String> = emptyList(),
 ) : Msg {
     val running get() = gameId.isNotEmpty() && phase != PlayPhase.OVER
 }
@@ -172,6 +188,9 @@ data class PlaySecret(
     val own: List<Int> = emptyList(),
     /** A word for just you ("That's the real answer!"). */
     val note: String = "",
+    /** Fibberish: your fakes as the host has them, and which are really the true answer. */
+    val drafts: List<String> = emptyList(),
+    val bad: List<Int> = emptyList(),
 ) : Msg
 
 /**
@@ -241,15 +260,25 @@ class PlayDecks(
 // ------------------------------------------------------------------ running them
 
 /**
- * Runs the party games on the host. [present] is everyone in the party now (node id to name, the host included);
+ * Runs the party games on the host. [everyone] is everyone in the party now (node id to name, the host included);
  * [nowNs] is mesh time. Call [tick] often (the host does, every 100 ms).
+ *
+ * Playing is optional: a game opens with [joinMs] for everyone to say Join or No thanks (whoever started it is in),
+ * then begins with those who joined; anyone can join later and is dealt in. [joinMs] 0: everyone here plays at once.
  */
 class PlayRunner(
     internal val nowNs: () -> Long,
-    internal val present: () -> List<Pair<String, String>>,
+    private val everyone: () -> List<Pair<String, String>>,
     internal val random: Random = Random.Default,
     internal val decks: () -> PlayDecks = { PlayDecks.bundled },
+    private val joinMs: Long = 15_000,
 ) {
+    private val inGame = LinkedHashSet<String>()
+    private val passed = LinkedHashSet<String>()
+    /** Those playing who are here now: what the games see as "everyone". */
+    internal val present: () -> List<Pair<String, String>> = { everyone().filter { it.first in inGame } }
+    private var waiting: PlayEngine? = null
+
     var state = PlayState()
         private set
     var onState: (PlayState) -> Unit = {}
@@ -267,7 +296,7 @@ class PlayRunner(
     @Synchronized
     fun start(by: String, byName: String, kind: String, rounds: Int?, deck: String?, seconds: Int?): Boolean {
         if (state.running || kind !in PlayKind.ALL) return false
-        if (present().size < PlayKind.minPlayers(kind)) return false
+        if (everyone().size < PlayKind.minPlayers(kind)) return false
         secrets.clear()
         val spicy = deck == "spicy" && PlayKind.hasSpicy(kind)
         val d = decks()
@@ -280,35 +309,78 @@ class PlayRunner(
             PlayKind.CARDS -> Cards(this, d, spicy)
             else -> Bingeo(this, d)
         }
-        val people = present()
+        val people = everyone()
+        inGame.clear(); passed.clear()
+        inGame += by
+        if (joinMs <= 0) inGame += people.map { it.first }
         state = PlayState(version = state.version, gameId = java.util.UUID.randomUUID().toString(), kind = kind, phase = "",
             startedBy = by, rounds = (rounds ?: e.defaultRounds).coerceIn(1, 40), deck = if (spicy) "spicy" else "clean",
-            names = people.toMap() + (by to byName))
+            names = people.toMap() + (by to byName), players = inGame.toList())
         engine = e
         e.players += by
         board = InkBoard(state.gameId, 0)
-        e.begin()
+        if (joinMs <= 0) e.begin()
+        else {
+            waiting = e
+            publish(state.copy(phase = PlayPhase.JOIN, phaseMs = joinMs, deadlineMeshNs = nowNs() + joinMs * 1_000_000))
+        }
         return true
+    }
+
+    /** The join window is over (time, or everyone answered): begin with those who joined, if there are enough. */
+    private fun beginIfReady() {
+        val e = waiting ?: return
+        waiting = null
+        if (present().size < PlayKind.minPlayers(state.kind)) {
+            publish(state.copy(phase = PlayPhase.OVER, deadlineMeshNs = 0, players = inGame.toList(), passed = passed.toList(),
+                result = "Not enough people joined ${PlayKind.title(state.kind)}: it needs ${PlayKind.minPlayers(state.kind)}."))
+            engine = null
+            return
+        }
+        publish(state.copy(phase = "", deadlineMeshNs = 0, players = inGame.toList(), passed = passed.toList()))
+        e.begin()
+    }
+
+    /** Join (any time while it's on) or no thanks (in the join window). Returns what to send them on joining late. */
+    private fun answer(nodeId: String, name: String, join: Boolean): List<Msg> {
+        if (join) {
+            if (!inGame.add(nodeId)) return emptyList()
+            passed -= nodeId
+        } else {
+            if (nodeId in inGame || state.phase != PlayPhase.JOIN) return emptyList()
+            passed += nodeId
+        }
+        publish(state.copy(players = inGame.toList(), passed = passed.toList(), names = state.names + (nodeId to name)))
+        if (state.phase == PlayPhase.JOIN) {
+            if (everyone().all { it.first in inGame || it.first in passed }) beginIfReady()
+            return emptyList()
+        }
+        return if (join) joined(nodeId, name) else emptyList()
     }
 
     @Synchronized
     fun end() {
         val e = engine ?: return
+        waiting = null
         if (state.running) e.finish()
     }
 
+    /** What [nodeId] did; returns anything only they need now (their cards, when they join part way). */
     @Synchronized
-    fun cmd(nodeId: String, name: String, c: PlayCmd) {
-        val e = engine ?: return
-        if (!state.running || (c.gameId != null && c.gameId != state.gameId)) return
+    fun cmd(nodeId: String, name: String, c: PlayCmd): List<Msg> {
+        val e = engine ?: return emptyList()
+        if (!state.running || (c.gameId != null && c.gameId != state.gameId)) return emptyList()
+        if (c.action == PlayAction.JOIN || c.action == PlayAction.PASS) return answer(nodeId, name, c.action == PlayAction.JOIN)
+        if (nodeId !in inGame || state.phase == PlayPhase.JOIN) return emptyList()
         e.act(nodeId, name, c)
+        return emptyList()
     }
 
     /** A piece of the drawing from [nodeId]: passed on if they're the one drawing. */
     @Synchronized
     fun ink(nodeId: String, ink: Ink) {
         val e = engine ?: return
-        if (!state.running || ink.gameId != state.gameId || ink.round != state.round || !e.mayDraw(nodeId)) return
+        if (!state.running || nodeId !in inGame || ink.gameId != state.gameId || ink.round != state.round || !e.mayDraw(nodeId)) return
         if (ink.pts.size > 4000 || board.strokes.size > 800) return
         val stamped = ink.copy(by = nodeId, full = false, width = ink.width.coerceIn(1, 40), color = ink.color.coerceIn(0, 15))
         board = board.with(stamped)
@@ -319,6 +391,10 @@ class PlayRunner(
     fun tick() {
         val e = engine ?: return
         if (!state.running) return
+        if (state.phase == PlayPhase.JOIN) {
+            if (nowNs() >= state.deadlineMeshNs) beginIfReady()
+            return
+        }
         e.pulse()
         if (state.deadlineMeshNs > 0 && nowNs() >= state.deadlineMeshNs) e.timeUp()
     }
@@ -327,7 +403,7 @@ class PlayRunner(
     @Synchronized
     fun joined(nodeId: String, name: String): List<Msg> {
         val e = engine ?: return emptyList()
-        if (!state.running) return emptyList()
+        if (!state.running || nodeId !in inGame || state.phase == PlayPhase.JOIN) return emptyList()
         e.joined(nodeId, name)
         return listOfNotNull(secrets[nodeId]) + board.strokes.filter { board.gameId == state.gameId && board.round == state.round }.map { it.copy(full = true) }
     }
@@ -337,7 +413,7 @@ class PlayRunner(
     fun secretOf(nodeId: String): PlaySecret? = secrets[nodeId]?.takeIf { it.gameId == state.gameId }
 
     internal fun publish(s: PlayState) {
-        state = s.copy(version = state.version + 1)
+        state = s.copy(version = state.version + 1, players = inGame.toList(), passed = passed.toList())
         onState(state)
     }
 
@@ -585,14 +661,19 @@ internal class Rathr(r: PlayRunner, d: PlayDecks, spicy: Boolean) : PlayEngine(r
 // ------------------------------------------------------------------ Fibberish: fake answers to real questions
 
 internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
-    override val defaultRounds = 6
+    // A round: everyone writes fakes for three questions at once (editing them until they tap Done), then the
+    // guessing runs through all three without stopping. The game's length is how many rounds.
+    override val defaultRounds = 2
     private val bank = d.trivia().filter { q ->
         q.d >= 1 && q.a.length in 1..32 && q.w.size >= 2 && q.q.length <= 200 && !q.q.contains("following", true) &&
             !q.q.contains("these", true) && !q.q.contains(" NOT ") && !q.q.contains("which one", true)
     }.shuffled(r.random)
     private var at = 0
-    private var q: TriviaQuestion? = null
-    private val lies = LinkedHashMap<String, String>()
+    private var qs: List<TriviaQuestion> = emptyList()
+    private var step = 0
+    /** Everyone's fakes, one per question ("" not written yet), kept as drafts until they're done. */
+    private val lies = LinkedHashMap<String, List<String>>()
+    private val done = LinkedHashSet<String>()
     private val votes = HashMap<String, Int>()
     private var authors: List<List<String>> = emptyList()
     private var truth = -1
@@ -600,31 +681,41 @@ internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
     override fun begin() = ask(1)
 
     private fun ask(round: Int) {
-        val next = bank.getOrNull(at++) ?: return finish()
-        q = next
-        lies.clear(); votes.clear()
-        set(phase(PlayPhase.WRITE, 45_000, s.copy(round = round, prompt = next.q, hint = next.c, options = emptyList(), authors = emptyList(),
+        qs = bank.drop(at).take(PER_ROUND)
+        at += qs.size
+        if (qs.isEmpty()) return finish()
+        step = 0
+        lies.clear(); done.clear(); votes.clear()
+        set(phase(PlayPhase.WRITE, 40_000L + 25_000L * qs.size, s.copy(round = round, prompts = qs.map { it.q }, hints = qs.map { it.c },
+            step = 0, prompt = "", hint = "", options = emptyList(), authors = emptyList(),
             answer = -1, picks = emptyMap(), gained = emptyMap(), result = "",
-            quip = if (round == 1) pick("Write a fake answer that sounds real. Then find the truth among the lies.",
-                "Lie convincingly. Points for every friend you fool.", "Make something up. Make it believable.") else "")))
+            quip = if (round == 1) pick("Write a fake answer to each that sounds real. Then find the truth among the lies.",
+                "Lie convincingly, three times. Points for every friend you fool.", "Make something up for each. Make it believable.") else
+                pick("Three more. Lie better this time.", "Round $round. Fresh lies, please.")),
+        ))
     }
 
     override fun act(id: String, name: String, c: PlayCmd) {
-        val cur = q ?: return
         when {
-            c.action == PlayAction.WRITE && s.phase == PlayPhase.WRITE -> {
-                val text = c.text?.trim()?.replace(Regex("\\s+"), " ")?.take(60) ?: return
-                if (text.isEmpty()) return
+            // WRITE: your fakes so far (a draft; you're not done). DONE: your fakes, and you're done.
+            (c.action == PlayAction.WRITE || c.action == PlayAction.DONE) && s.phase == PlayPhase.WRITE -> {
+                val given = c.texts ?: listOfNotNull(c.text)
+                val texts = qs.indices.map { i -> given.getOrNull(i)?.trim()?.replace(Regex("\\s+"), " ")?.take(60).orEmpty() }
                 joinIn(id, name)
-                if (norm(text) == norm(cur.a)) {
-                    bump(id, "honest")
-                    r.secret(id, PlaySecret(s.gameId, note = "That's actually the real answer! Write a fake one."))
-                    return
-                }
-                lies[id] = text
-                if (id !in s.acted) set(s.copy(acted = s.acted + id))
-                r.secret(id, PlaySecret(s.gameId, note = ""))
-                if (allDone(lies.keys)) choices()
+                lies[id] = texts
+                val honest = qs.indices.filter { i -> texts[i].isNotEmpty() && isTruth(texts[i], qs[i]) }
+                val ready = c.action == PlayAction.DONE && honest.isEmpty() && texts.all { it.isNotEmpty() }
+                if (ready) done += id else done -= id
+                if (honest.isNotEmpty() && c.action == PlayAction.DONE) honest.forEach { _ -> bump(id, "honest") }
+                r.secret(id, PlaySecret(s.gameId, drafts = texts, bad = honest, note = when {
+                    honest.size == 1 && qs.size > 1 -> "Your answer to question ${honest[0] + 1} is actually the real answer! Write a fake one."
+                    honest.isNotEmpty() -> "That's actually the real answer! Write a fake one."
+                    c.action == PlayAction.DONE && !ready -> "Write an answer for each question first."
+                    else -> ""
+                }))
+                val acted = done.toList()
+                if (acted != s.acted) set(s.copy(acted = acted))
+                if (allDone(done)) choices()
             }
             c.action == PlayAction.PICK && s.phase == PlayPhase.PICK -> {
                 val i = c.pick ?: return
@@ -637,20 +728,24 @@ internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
         }
     }
 
+    /** The options for this step's question: the truth, everyone's fake, and the house's own if there are too few. */
     private fun choices() {
-        val cur = q ?: return
-        // The truth, every fake (the same fake twice is one option, by both), and the house's own if there are too few.
+        val cur = qs.getOrNull(step) ?: return
+        votes.clear()
+        val written = lies.mapNotNull { (id, texts) -> texts.getOrNull(step)?.takeIf { it.isNotEmpty() && !isTruth(it, cur) }?.let { id to it } }
         val opts = LinkedHashMap<String, Pair<String, MutableList<String>>>()
         opts[norm(cur.a)] = cur.a to mutableListOf()
-        lies.forEach { (id, text) -> opts.getOrPut(norm(text)) { text to mutableListOf() }.second += id }
+        // The same fake twice is one option, by both.
+        written.forEach { (id, text) -> opts.getOrPut(norm(text)) { text to mutableListOf() }.second += id }
         for (w in cur.w.shuffled(random)) {
-            if (opts.size >= maxOf(4, minOf(8, lies.size + 2))) break
+            if (opts.size >= maxOf(4, minOf(8, written.size + 2))) break
             opts.getOrPut(norm(w)) { w to mutableListOf(HOUSE) }
         }
         val shuffled = opts.values.shuffled(random)
         truth = shuffled.indexOfFirst { norm(it.first) == norm(cur.a) }
         authors = shuffled.map { it.second.toList() }
-        set(phase(PlayPhase.PICK, 25_000, s.copy(options = shuffled.map { it.first }, quip = "")))
+        set(phase(PlayPhase.PICK, 25_000, s.copy(step = step, prompt = cur.q, hint = cur.c, options = shuffled.map { it.first },
+            answer = -1, authors = emptyList(), picks = emptyMap(), gained = emptyMap(), quip = "")))
         // Everyone learns which ones are theirs (so they can't pick them), nobody else's.
         lies.keys.forEach { id -> r.secret(id, PlaySecret(s.gameId, own = authors.indices.filter { id in authors[it] })) }
     }
@@ -675,14 +770,18 @@ internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
             found == 0 -> pick("Nobody found the truth. The lies win.", "Not one of you found it. Beautiful.")
             else -> pick("$found found the truth.", "The truth was \"${s.options[truth]}\". $found of you knew.")
         }
-        set(phase(PlayPhase.REVEAL, 10_000, s.copy(answer = truth, authors = authors, picks = votes.toMap(), gained = gained,
+        set(phase(PlayPhase.REVEAL, 8_000, s.copy(answer = truth, authors = authors, picks = votes.toMap(), gained = gained,
             scores = addScores(gained), quip = quip)))
     }
 
     override fun timeUp() = when (s.phase) {
-        PlayPhase.WRITE -> choices()
+        PlayPhase.WRITE -> choices() // whatever they'd written counts
         PlayPhase.PICK -> reveal()
-        else -> if (s.round < s.rounds) ask(s.round + 1) else finish()
+        else -> when {
+            step + 1 < qs.size -> { step++; choices() }
+            s.round < s.rounds -> ask(s.round + 1)
+            else -> finish()
+        }
     }
 
     override fun awards(winners: List<String>) = Prizes(winners).run {
@@ -697,7 +796,31 @@ internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
     companion object {
         /** Options the house wrote. */
         const val HOUSE = "~house"
-        fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "").removePrefix("the")
+        const val PER_ROUND = 3
+        fun norm(s: String) = s.lowercase().trim().replace(Regex("^(the|an|a)\\s+"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+        /**
+         * Whether a fake is really the true answer: the same once case, spaces, punctuation and a leading "the"/"a"
+         * are set aside, one slip of a letter away (for longer answers), or the answer with a word or two around it.
+         */
+        fun isTruth(text: String, q: TriviaQuestion): Boolean {
+            val t = norm(text); val a = norm(q.a)
+            if (t.isEmpty() || a.isEmpty()) return false
+            if (t == a) return true
+            if (a.length >= 5 && kotlin.math.abs(t.length - a.length) <= 1 && slips(t, a) <= 1) return true
+            return a.length >= 4 && t.contains(a) && t.length <= a.length + 8
+        }
+
+        /** Edit distance, for short strings. */
+        private fun slips(x: String, y: String): Int {
+            var prev = IntArray(y.length + 1) { it }
+            for (i in 1..x.length) {
+                val cur = IntArray(y.length + 1); cur[0] = i
+                for (j in 1..y.length) cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + if (x[i - 1] == y[j - 1]) 0 else 1)
+                prev = cur
+            }
+            return prev[y.length]
+        }
     }
 }
 

@@ -331,3 +331,38 @@ On devices
 - [ ] Host on lite: no Download a link button in the browser; uploads still work.
 - [ ] Moderated party: an upload from a member goes to the moderators; approving it plays fine.
 
+
+## v0.1.7: storage, download requests in chat, optional games, Fibberish rounds, Library sections
+
+Automated
+- `DriftTest.holdsStillWhenSeeksKeepComing`: three seeks in 20 s and the player holds still at normal speed for a
+  minute (longer each time), so music no longer hitches every couple of seconds.
+- `RelayCacheTest.limitAndClear`: lowering the cache limit drops the oldest; clearing empties it.
+- `AskTest`: the first phone to accept a browser's download request takes it; declining, cancelling and the asker
+  leaving reopen or end it; requests from a saved party come back as over.
+- `PlayTest.joiningIsOptional`: Join and No thanks in the join window, too few joiners ends it, everyone answering
+  starts it; late joiners are dealt in. `fibberish`: three questions written at once, drafts count when time's up,
+  Done needs all three and editing takes it back; `fibberishKnowsTheTruth`: near misses of the real answer are caught.
+- `tools/webtest/adds_test.py`: a browser's link becomes a request card in chat on both screens, says who downloaded
+  it, waits if nobody can, and only the asker can cancel.
+- `tools/webtest/play_test.py`: every game starts with "Who's playing?"; the browser joins from the card over the
+  video and from Games; Fibberish's three questions and Done.
+- Screenshots: `22j-join` (the join window), `22s-sketchy-short` (Sketchy under the video, no scrolling),
+  `16-library` and `16p-playlists` (Library sections).
+
+On devices
+- [ ] Music on Android (host and a tablet): no hitch every couple of seconds; the sync number settles.
+- [ ] A phone that updates and reopens rejoins its party instead of starting a copy of it.
+- [ ] Settings, Storage: change the folders; downloads land there. Lower the cache limit; Clear the cache; Keep them
+  in … moves cached videos into the Library.
+- [ ] Laptop: Download a link: a card in chat on every screen; a phone taps Accept; progress on the card and in the
+  browser; it lands in Up next as the laptop's. A moderator's Decline and the laptop's Cancel work.
+- [ ] Start a game: everyone else gets Join / No thanks over the video; Join opens Games. Someone who said No thanks
+  joins later from Games. Too few joiners: the game says so and ends.
+- [ ] Games under the video in portrait fit without scrolling (Sketchy's drawing shrinks to fit).
+- [ ] Landscape (phone and browser): drag the handle beside the video to widen or narrow the panel; it's remembered
+  separately for games.
+- [ ] Fibberish: three questions, change answers, Done; when everyone's done the clock stops; the guessing runs
+  through all three; writing the real answer (or a letter off) is refused.
+- [ ] Library: Videos, Music, Podcasts and Playlists at the bottom; a folder named Podcasts lands under Podcasts.
+- [ ] Up next, save: name it, Save; it's in Library, Playlists; in another party, + adds it all. Hold to delete.

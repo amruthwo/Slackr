@@ -65,6 +65,8 @@ object LocalMedia {
     }
 
     fun has(hash: String) = files.containsKey(hash)
+    /** The file on this phone with that content, if there is one. */
+    fun uriOf(hash: String): String? = files[hash]?.uri
 
     fun source(hash: String): Source? {
         val f = files[hash] ?: return null
@@ -184,6 +186,12 @@ object LocalMedia {
     }
 
     /** From now on this phone serves the file. */
+    /** A file whose hash is already known (a cached copy moved into a folder): no need to read it all again. */
+    fun registerKnown(hash: String, uri: Uri, mime: String, size: Long, durationMs: Long) {
+        files[hash] = LocalFile(hash, uri.toString(), mime, size, durationMs)
+        save()
+    }
+
     fun register(p: Probed) {
         files[p.item.contentHash] = LocalFile(p.item.contentHash, p.uri.toString(), p.item.container, p.item.sizeBytes, p.item.durationMs)
         save()

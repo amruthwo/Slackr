@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
+internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSection: Int? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lib by Library.state.collectAsState()
@@ -111,12 +111,20 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
 
     BackHandler(enabled = path.isNotEmpty() && query.isBlank()) { path = Folders.parent(path) }
 
+    // Sections, from the bar at the bottom: videos, music, podcasts (and audiobooks), and saved playlists.
+    val counts = remember(lib) { IntArray(3).also { n -> lib.videos.forEach { n[section(it)]++ } } }
+    var section by rememberSaveable { mutableStateOf(startSection ?: (0..2).firstOrNull { counts[it] > 0 } ?: 0) }
+    val shown = remember(lib, section) { if (section == PLAYLISTS) emptyList() else lib.videos.filter { section(it) == section } }
     val searching = query.isNotBlank()
-    val (folders, videos) = remember(lib, path, query) {
-        if (searching) emptyList<FolderEntry>() to Folders.search(lib.videos, query) else Folders.list(lib.videos, path)
+    val (folders, videos) = remember(shown, path, query) {
+        if (searching) emptyList<FolderEntry>() to Folders.search(shown, query) else Folders.list(shown, path)
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    if (section == PLAYLISTS) {
+        SavedPlaylists(Modifier.weight(1f)) { entries -> adder.take(entries.map { Uri.parse(it.uri) }) }
+    } else {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { pickFolder.launch(null) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
@@ -142,9 +150,9 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
             }
         }
         items(downloads, key = { "dl:" + it.id }) { d -> DownloadRow(d) }
-        if (lib.videos.isNotEmpty()) item {
+        if (shown.isNotEmpty()) item {
             OutlinedTextField(
-                query, { query = it }, singleLine = true, placeholder = { Text("Search your library") },
+                query, { query = it }, singleLine = true, placeholder = { Text(when (section) { MUSIC -> "Search your music"; PODCASTS -> "Search podcasts and books"; else -> "Search your videos" }) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -165,6 +173,13 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
         if (lib.videos.isEmpty() && scanning == null) item {
             Text("Add a folder of videos or music (its subfolders stay as folders) or single files. They stay here for every party, " +
                 "and nothing is shared until you add one to Up next.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+        } else if (shown.isEmpty() && scanning == null) item {
+            Text(when (section) {
+                MUSIC -> "No music yet. Add a folder of songs, or files."
+                PODCASTS -> "No podcasts or audiobooks yet. Add a folder of them: anything in a folder named Podcasts or Audiobooks shows here."
+                else -> "No videos yet. Add a folder of videos, or files."
+            },
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
         if (searching && videos.isEmpty()) item {
@@ -194,6 +209,19 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
                 onAdd = { queue(listOf(v)) },
                 onLongPress = { if (v.folder.isEmpty()) forgetting = v.title to v.uri })
         }
+    }
+
+    }
+    TabGroup(
+        listOf(
+            TabEntry(Glyphs.Movie, "Videos", BrandColors.Blue),
+            TabEntry(Glyphs.Music, "Music", BrandColors.Green),
+            TabEntry(Glyphs.Mic, "Podcasts", BrandColors.Red),
+            TabEntry(Glyphs.Playlist, "Playlists", BrandColors.Yellow),
+        ),
+        selected = section, onSelect = { section = it; path = ""; query = "" },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+    )
     }
 
     forgetting?.let { (label, key) ->
@@ -264,4 +292,59 @@ private fun PasteLinkDialog(onDismiss: () -> Unit, onGo: (String) -> Unit) {
         confirmButton = { TextButton(onClick = { url?.let(onGo) }, enabled = url != null) { Text("Next") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+private const val MUSIC = 1
+private const val PODCASTS = 2
+private const val PLAYLISTS = 3
+
+/** Which section of the Library a file goes in: videos, music, or podcasts (and audiobooks, by their folder's name). */
+private fun section(v: LibVideo): Int {
+    if (!v.audio) return 0
+    val where = (v.folder + " " + Uri.decode(v.uri)).lowercase()
+    return if ("podcast" in where || "audiobook" in where || "audio book" in where) PODCASTS else MUSIC
+}
+
+/** Playlists saved from Up next: tap Add for the lot; hold one to delete it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SavedPlaylists(modifier: Modifier, onAdd: (List<io.github.amruthwo.slackr.party.Playlists.Entry>) -> Unit) {
+    val all by io.github.amruthwo.slackr.party.Playlists.all.collectAsState()
+    var deleting by remember { mutableStateOf<io.github.amruthwo.slackr.party.Playlists.Saved?>(null) }
+    val added = remember { mutableStateListOf<String>() }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (all.isEmpty()) item {
+            Text("No playlists yet. In Up next, the save button next to Loop and Shuffle keeps the night's playlist here for another party.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
+        }
+        items(all, key = { it.id }) { p ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = {}, onLongClick = { deleting = p })
+                    .padding(vertical = 8.dp, horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+                    Icon(Glyphs.Playlist, null, tint = BrandColors.Yellow)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(io.github.amruthwo.slackr.core.countWords(p.entries.size, p.entries.count { it.audio }), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val done = p.id in added
+                IconButton(onClick = { added += p.id; onAdd(p.entries) }, enabled = !done) {
+                    Icon(if (done) Icons.Rounded.Check else Icons.Rounded.Add, if (done) "Added" else "Add ${p.name} to Up next")
+                }
+            }
+        }
+    }
+    deleting?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${p.name}?") },
+            text = { Text("Only the playlist goes; the files stay on this phone.") },
+            confirmButton = { TextButton(onClick = { io.github.amruthwo.slackr.party.Playlists.delete(p.id); deleting = null }) { Text("Delete", color = LocalSemantic.current.mod) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
 }

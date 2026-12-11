@@ -141,6 +141,7 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                     }
                 }
             },
+            { TileCard("Storage") { StorageSettings() } },
             // Full build: yt-dlp, which sites change often, and the sign-ins some sites need.
             *(if (io.github.amruthwo.slackr.BuildConfig.LINK_DOWNLOADS) arrayOf<@Composable () -> Unit>({ TileCard("Downloads") { DownloadSettings() } }) else emptyArray()),
             {
@@ -201,7 +202,7 @@ private fun DownloadSettings() {
     var updating by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { version = io.github.amruthwo.slackr.share.YtDlp.version(context) }
-    Text("Share a link to Slackr, or paste one in the Library: it's saved to Movies/Slackr (sound to Music/Slackr) and added to Up next.",
+    Text("Share a link to Slackr, or paste one in the Library: it's saved to ${io.github.amruthwo.slackr.share.Saved.folder(false)} (sound to ${io.github.amruthwo.slackr.share.Saved.folder(true)}) and added to Up next.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -232,5 +233,85 @@ private fun DownloadSettings() {
                 else launcher.launch(io.github.amruthwo.slackr.share.SiteLoginActivity.intent(context, site))
             }) { Text(if (signedIn) "Sign out" else "Sign in") }
         }
+    }
+}
+
+/** Where downloads go, and the cache of others' videos: its size, emptying it, keeping what's in it. */
+@Composable
+private fun StorageSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val S = io.github.amruthwo.slackr.share.Storage
+    val Saved = io.github.amruthwo.slackr.share.Saved
+    var videoRoot by remember { mutableStateOf(Prefs.videoFolder.substringBefore('/')) }
+    var audioRoot by remember { mutableStateOf(Prefs.audioFolder.substringBefore('/')) }
+    var name by remember { mutableStateOf(Prefs.videoFolder.substringAfter('/', "Slackr")) }
+    fun save() {
+        val n = name.replace(Regex("[\\\\:*?\"<>|]"), "").trim('/', ' ').ifEmpty { "Slackr" }
+        Prefs.videoFolder = "$videoRoot/$n"; Prefs.audioFolder = "$audioRoot/$n"
+    }
+    Text("Downloads and shared files go here, where your gallery and music apps see them too.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    @Composable fun RootPick(label: String, roots: List<String>, value: String, pick: (String) -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { open = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.height(40.dp)) {
+                    FitText("$value/${name.ifBlank { "Slackr" }}")
+                }
+                androidx.compose.material3.DropdownMenu(open, onDismissRequest = { open = false }) {
+                    roots.forEach { r -> androidx.compose.material3.DropdownMenuItem(text = { Text(r) }, onClick = { pick(r); open = false; save() }) }
+                }
+            }
+        }
+    }
+    RootPick("Videos", Saved.videoRoots, videoRoot) { videoRoot = it }
+    RootPick("Sound", Saved.audioRoots, audioRoot) { audioRoot = it }
+    androidx.compose.material3.OutlinedTextField(name, onValueChange = { name = it.take(40); save() }, singleLine = true,
+        label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+
+    var tick by remember { mutableStateOf(0) }
+    var limit by remember { mutableStateOf(Prefs.cacheGb) }
+    val used = remember(tick) { S.usedBytes(context) }
+    val held = remember(tick) { S.count(context) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    Text("Cache", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 16.dp))
+    Text("Videos you watched from other phones, kept so they play (and pass on) without fetching them again. " +
+        "${S.gb(used)} of $limit GB used" + if (held > 0) ", $held ${if (held == 1) "file" else "files"}." else ".",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        S.sizesGb.forEachIndexed { i, gb ->
+            androidx.compose.material3.ToggleButton(
+                checked = limit == gb,
+                onCheckedChange = { limit = gb; S.setLimit(context, gb); tick++ },
+                shapes = when (i) {
+                    0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    S.sizesGb.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) { FitText("$gb GB") }
+        }
+    }
+    busy?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
+    if (held > 0 && busy == null) {
+        SettingsButton("Keep them in ${Saved.folder(false)}") {
+            busy = "Moving…"; note = null
+            scope.launch {
+                val n = S.keepAll(context) { d, of -> busy = "Moving ${minOf(d + 1, of)} of $of…" }
+                busy = null; tick++
+                note = if (n == 0) "Couldn't move them. Is there room on the phone?" else "Moved $n to your folders and your Library."
+            }
+        }
+        var ask by remember { mutableStateOf(false) }
+        SettingsButton("Clear the cache") { ask = true }
+        if (ask) androidx.compose.material3.AlertDialog(onDismissRequest = { ask = false },
+            title = { Text("Clear the cache?") },
+            text = { Text("Frees ${S.gb(used)}. Anything needed again is fetched from the phone that has it.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; S.clear(context); tick++; note = "Cleared." }) { Text("Clear") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false }) { Text("Cancel") } })
     }
 }

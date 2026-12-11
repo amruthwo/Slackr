@@ -250,6 +250,8 @@ class PartyClient(
     }.getOrNull()
     override fun react(msgId: String, emoji: String) = send(React(msgId, emoji))
     override fun deleteChat(msgId: String) = send(ChatDelete(msgId))
+    override fun postAsk(msgId: String, ask: io.github.amruthwo.slackr.core.LinkAsk) = send(io.github.amruthwo.slackr.core.AskPost(msgId, ask))
+    override fun answerAsk(answer: io.github.amruthwo.slackr.core.AskAnswer) = send(answer)
     override fun typing() = send(Typing())
     override fun burst(emoji: String) = send(Burst(emoji))
 
@@ -304,6 +306,8 @@ class PartyClient(
     @Volatile var carry: List<io.github.amruthwo.slackr.core.Item> = emptyList()
     /** When the host was last heard from (this phone's clock); 0 = not yet. */
     @Volatile private var lastHeardNs = 0L
+    /** When the host last answered (finished a handshake or welcomed this phone), even if that link then broke; 0 = not yet. */
+    @Volatile private var lastReachedHostNs = 0L
     /** The offset to mesh time as last known, kept for taking over after the link has gone. */
     @Volatile private var lastOffsetNs: Long? = null
 
@@ -329,6 +333,9 @@ class PartyClient(
      */
     private fun myTurn(quietMs: Long): Boolean {
         if (onTakeOver == null || relay == null || hostId.isEmpty()) return false
+        // The host answered just now: it's there, only this phone's link keeps breaking. Taking over would split the
+        // party into two copies (seen when a tablet rejoined after an update).
+        if (lastReachedHostNs != 0L && (platform.nowNs() - lastReachedHostNs) / 1_000_000 < LOST_MS && handoverTo == null) return false
         val rank = ordered().indexOfFirst { it.nodeId == _me.value.nodeId }.takeIf { it >= 0 } ?: return false
         if (handoverTo == _me.value.nodeId) return true
         // Further down the line: only once everyone ahead has been looked for (a phone that was stuck can't jump the queue).
@@ -388,6 +395,8 @@ class PartyClient(
                     _status.value = LinkStatus.REFUSED
                     return
                 }
+                // The host (or the phone it reaches us through) finished the handshake: it's running, whatever happens next.
+                if (target.host == parentHost || target.host == originalHost) lastReachedHostNs = platform.nowNs()
                 welcomed = { socket.soTimeout = 15_000 }
                 transport = t
                 linkCount++
@@ -414,7 +423,7 @@ class PartyClient(
                 }
                 attempt = 0
             } catch (e: Exception) {
-                if (!finding && attempt++ % 10 == 0) platform.log("link to ${target.host}: $e")
+                if (attempt++ % 10 == 0) platform.log("link to ${target.host}: $e")
             }
             if (stopped || _status.value == LinkStatus.REFUSED) return
             _status.value = LinkStatus.RECONNECTING
@@ -463,6 +472,7 @@ class PartyClient(
                     if (clock.isReady) lastOffsetNs = clock.offsetNs
                 }
                 is Welcome -> {
+                    lastReachedHostNs = recvNs
                     _mesh.value = msg.mesh
                     msg.wifi?.let(onWifi)
                     hostId = msg.sequencer

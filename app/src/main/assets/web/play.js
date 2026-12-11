@@ -25,8 +25,8 @@ const Play = (() => {
       about: 'Two choices, no fence-sitting. Pick the side the room picks to score.',
       lengths: [['Quick', 6], ['Standard', 10], ['Long', 15]], spicy: ['Clean', 'Spicy (18+)'] },
     fib: { title: ['Fibber', 'ish'], c: ['#ecb22e', '#e01e5a'], pose: 'SMUG', cast: 'YELLOW', min: 2,
-      about: 'Write a fake answer to a real question, then find the truth among everyone\'s lies. Points for the truth, and for everyone you fool.',
-      lengths: [['Quick', 4], ['Standard', 6], ['Long', 8]] },
+      about: 'Write fake answers to three real questions, then find the truth among everyone\'s lies. Points for the truth, and for everyone you fool.',
+      lengths: [['1 round', 1], ['2 rounds', 2], ['3 rounds', 3]] },
     sketchy: { title: ['Sketch', 'y'], c: ['#36c5f0', '#2eb67d'], pose: 'WAVE', cast: 'BLUE', min: 2,
       about: 'Take turns drawing a word while everyone else guesses. Quicker guesses score more.',
       lengths: [['Quick', 1, 60], ['Standard', 1, 80], ['Long', 2, 80]], lengthLabel: (l) => `${l[0]} · ${l[1]}× each` },
@@ -44,6 +44,9 @@ const Play = (() => {
   const WIDTHS = [2, 6, 14];
 
   const running = () => !!p.gameId && p.phase !== 'OVER';
+  /** Joining is optional: in the game, or watching it. */
+  const inGame = () => (p.players || []).includes(nodeId);
+  const joinView = () => running() && (p.phase === 'JOIN' || !inGame());
   const mayStart = () => !muteOf(nodeId) && (isMod(nodeId) || modState.mode !== 'MODERATED');
   const leftMs = () => p.deadlineMeshNs ? Math.max(0, Math.round((p.deadlineMeshNs - meshNowNs()) / 1e6)) : 0;
   const person = (id) => { const m = roster.find((r) => r.profile.nodeId === id); return m ? m.profile : { nodeId: id, name: (p.names || {})[id] || '?', emoji: '🙂', color: 'SLATE' }; };
@@ -82,6 +85,7 @@ const Play = (() => {
       if ((p.winners || []).includes(nodeId)) buzz([40, 60, 40, 60, 120]);
     }
     document.body.classList.toggle('gaming', tab === 'games' && !watchAlong());
+    if (typeof applySplit === 'function') applySplit();
     Games.render();
   }
   function onSecret(m) {
@@ -117,7 +121,8 @@ const Play = (() => {
   function render() {
     const box = el();
     let key;
-    if (running()) key = `${p.gameId}/${p.phase}/${p.round}/${p.lead}`;
+    if (joinView()) key = `join/${p.gameId}/${p.phase}/${(p.players || []).join()}/${(p.passed || []).includes(nodeId)}`;
+    else if (running()) key = `${p.gameId}/${p.phase}/${p.round}/${p.lead}`;
     else if (view === 'list') key = 'list';
     else key = `lobby/${view}/${p.gameId}/${p.phase}`;
     if (key !== shown) { shown = key; full(box); } else update(box);
@@ -125,6 +130,7 @@ const Play = (() => {
 
   function full(box) {
     if (!running()) { view === 'list' ? list(box) : lobby(box, view); return; }
+    if (joinView()) { box.innerHTML = header() + joinHtml(); update(box); wave(); return; }
     const k = p.kind;
     let h = header();
     h += ({ blamr: blamrHtml, rathr: rathrHtml, fib: fibHtml, sketchy: sketchyHtml, spyfail: spyHtml, cards: cardsHtml, bingeo: bingeoHtml }[k] || (() => ''))();
@@ -140,16 +146,28 @@ const Play = (() => {
   function header() {
     const phaseText = {
       blamr: { PICK: 'Point a finger', REVEAL: 'The verdict' }, rathr: { PICK: 'Pick a side', REVEAL: 'The room says' },
-      fib: { WRITE: 'Write a fake answer', PICK: 'Find the truth', REVEAL: 'The truth' },
+      fib: { WRITE: 'Write fake answers', PICK: `Question ${(p.step || 0) + 1} of ${(p.prompts || []).length} · Find the truth`, REVEAL: `Question ${(p.step || 0) + 1} of ${(p.prompts || []).length} · The truth` },
       sketchy: { CHOOSE: `${nameOf(p.lead)} draws next`, DRAW: p.lead === nodeId ? 'You\'re drawing' : 'Guess the drawing', REVEAL: 'It was…' },
       spyfail: { TALK: 'Find the spy', PICK: 'Vote', LAST: 'The spy\'s last chance', REVEAL: 'Unmasked' },
       cards: { PLAY: p.lead === nodeId ? 'You\'re the judge' : `${nameOf(p.lead)} judges`, JUDGE: 'Judging', REVEAL: 'The winner' },
       bingeo: { PLAY: 'Watch and mark' },
     }[p.kind] || {};
-    const turn = p.kind === 'bingeo' ? '' : p.kind === 'sketchy' ? `Turn ${p.round} · ` : `Round ${p.round} of ${p.rounds} · `;
+    if (p.phase === 'JOIN') phaseText.JOIN = 'Who\'s playing?';
+    const turn = p.phase === 'JOIN' || p.kind === 'bingeo' ? '' : p.kind === 'sketchy' ? `Turn ${p.round} · ` : `Round ${p.round} of ${p.rounds} · `;
     return `<div class="td-top">${logo(p.kind)}
       <div class="td-meta"><span>${turn}${phaseText[p.phase] || ''}</span><b id="p-left"></b></div>
       ${p.phaseMs ? `<svg id="p-wave" class="g-squiggle ${p.phase === 'REVEAL' ? '' : 'question'}" viewBox="0 0 300 16" preserveAspectRatio="none"><path d=""/></svg>` : ''}</div>`;
+  }
+
+  /** The join window (who's in so far), or watching a game that's on. */
+  function joinHtml() {
+    const joining = p.phase === 'JOIN', title = GAMES[p.kind].title.join('');
+    const names = (p.players || []).map(nameOf).join(', ') || 'nobody yet';
+    const text = joining && inGame() ? 'You\'re in. Waiting for the others to say whether they\'re playing.'
+      : joining ? `${nameOf(p.startedBy)} started ${esc(title)}. Want to play?` : `${esc(title)} is on. You're watching; join any time.`;
+    let h = `<div class="p-join"><p>${text}</p><p class="muted">Playing: ${names}</p>`;
+    if (!inGame()) h += `<div class="p-join-row"><button class="primary" id="p-join">Join</button>${joining && !(p.passed || []).includes(nodeId) ? '<button class="ghost" id="p-pass">No thanks</button>' : ''}</div>`;
+    return h + '</div>';
   }
 
   const announcer = () => (p.quip ? `<div class="td-host"><div class="td-host-cast" data-pose="POINT"></div><div class="td-bubble">${esc(p.quip)}</div></div>` : '');
@@ -186,11 +204,20 @@ const Play = (() => {
   // ------------------------------------------------------------------ Fibberish
 
   function fibHtml() {
-    let h = `<div class="td-card${p.phase === 'WRITE' ? ' deal' : ''}" id="p-card"><div class="g-diff d2">${esc(p.hint || 'Trivia')}</div><div class="g-q">${esc(p.prompt)}</div></div>`;
+    // Writing: a fake for each of the round's questions on one screen. Edits go to the host as a draft (they count
+    // if time runs out); Done says you're finished, and changing anything after takes it back.
     if (p.phase === 'WRITE') {
-      h += `<form class="p-write" id="p-write"><input id="p-lie" maxlength="60" autocomplete="off" placeholder="A fake answer that sounds real"><button class="primary" type="submit">Fib</button></form>
-        <div class="p-note" id="p-note"></div>${status()}${announcer()}`;
-    } else {
+      const drafts = (mySecret() || {}).drafts || [];
+      let h = announcer() + '<form class="p-fibs" id="p-write">';
+      (p.prompts || []).forEach((q, i) => {
+        h += `<label class="p-fib"><span class="g-diff d2">${i + 1}. ${esc((p.hints || [])[i] || 'Trivia')}</span><span class="p-fib-q">${esc(q)}</span>
+          <input data-pfib="${i}" maxlength="60" autocomplete="off" enterkeyhint="${i < p.prompts.length - 1 ? 'next' : 'done'}" placeholder="A fake answer that sounds real" value="${esc(drafts[i] || '')}">
+          <span class="p-fib-bad">That's the real answer! Write a fake one.</span></label>`;
+      });
+      return h + `<button class="primary" type="submit" id="p-done">Done</button></form><div class="p-note" id="p-note"></div>${status()}`;
+    }
+    let h = `<div class="td-card" id="p-card"><div class="g-diff d2">${esc(p.hint || 'Trivia')}</div><div class="g-q">${esc(p.prompt)}</div></div>`;
+    {
       if (p.phase === 'REVEAL') h += announcer();
       h += `<div class="g-choices">${(p.options || []).map((o, i) => `<button class="g-choice pop" style="--i:${i}" data-ppick="${i}"><b class="g-letter">${'ABCDEFGH'[i]}</b><span class="g-label">${esc(o)}</span><span class="p-by"></span><span class="g-who"></span></button>`).join('')}</div>${status()}`;
     }
@@ -367,9 +394,13 @@ const Play = (() => {
       }
     }
     if (k === 'fib' && p.phase === 'WRITE') {
-      const note = $('#p-note');
-      if (note) note.textContent = s && s.note ? s.note : '';
-      if (st) st.textContent = acted() ? `Locked in (you can change it). ${done} of ${people()} written.` : `${done} of ${people()} written.`;
+      const bad = (s && s.bad) || [], note = $('#p-note');
+      box.querySelectorAll('[data-pfib]').forEach((x) => x.closest('.p-fib').classList.toggle('bad', bad.includes(+x.dataset.pfib)));
+      if (note) note.textContent = s && s.note && !bad.length ? s.note : '';
+      const all = [...box.querySelectorAll('[data-pfib]')].every((x) => x.value.trim());
+      const btn = $('#p-done');
+      if (btn) { btn.disabled = acted() || !all; btn.textContent = acted() ? 'Done. Change an answer to take it back.' : 'Done'; }
+      if (st) st.textContent = `${done} of ${Math.max(1, (p.players || []).length)} done.`;
     }
     if (k === 'cards' && p.phase === 'PLAY' && p.lead !== nodeId) {
       const chosen = mine.cards || [];
@@ -576,6 +607,8 @@ const Play = (() => {
       return;
     }
     if (t.id === 'p-end') { cmd({ action: 'END' }); return; }
+    if (t.id === 'p-join') { cmd({ action: 'JOIN' }); buzz(25); return; }
+    if (t.id === 'p-pass') { cmd({ action: 'PASS' }); return; }
     if (d.ppick != null && running()) {
       const i = +d.ppick;
       if (p.kind === 'cards' && p.phase === 'JUDGE') { cmd({ action: 'PICK', pick: i }); mine.pick = i; buzz(25); update(el()); return; }
@@ -609,18 +642,33 @@ const Play = (() => {
     if (d.pwidth != null) { opts.width = +d.pwidth; el().querySelectorAll('[data-pwidth]').forEach((b) => b.classList.toggle('on', b === t)); return; }
     if (t.id === 'p-clear') { addInk({ gameId: p.gameId, round: p.round, clear: true }); send({ t: 'ink', gameId: p.gameId, round: p.round, clear: true }); return; }
   });
+  // Fibberish drafts: sent a moment after typing stops.
+  let fibTimer = 0;
+  const fibTexts = () => [...el().querySelectorAll('[data-pfib]')].map((x) => x.value.trim());
+  el().addEventListener('input', (e) => {
+    if (e.target.dataset.pfib == null) return;
+    const btn = $('#p-done'); if (btn) { btn.disabled = !fibTexts().every(Boolean); btn.textContent = 'Done'; }
+    clearTimeout(fibTimer);
+    fibTimer = setTimeout(() => cmd({ action: 'WRITE', texts: fibTexts() }), 700);
+  });
+  el().addEventListener('keydown', (e) => {
+    const i = e.target.dataset && e.target.dataset.pfib;
+    if (i == null || e.key !== 'Enter') return;
+    const next = el().querySelector(`[data-pfib="${+i + 1}"]`);
+    if (next) { e.preventDefault(); next.focus(); } // the last one submits: Done
+  });
   el().addEventListener('submit', (e) => {
     e.preventDefault();
     if (e.target.id === 'p-write') {
-      const v = $('#p-lie').value.trim(); if (!v) return;
-      cmd({ action: 'WRITE', text: v }); buzz(20);
-      $('#p-lie').blur();
+      clearTimeout(fibTimer);
+      cmd({ action: 'DONE', texts: fibTexts() }); buzz(20);
+      document.activeElement && document.activeElement.blur();
     } else if (e.target.id === 'p-guess') {
       const inp = $('#p-guess-text'), v = inp.value.trim(); if (!v) return;
       cmd({ action: 'GUESS', text: v }); inp.value = '';
     }
   });
 
-  return { onState, onSecret, onInk, render, running, waiting, watchAlong, view: () => view, setView: (v) => { view = v; shown = ''; },
+  return { onState, onSecret, onInk, render, running, waiting, watchAlong, inGame, cmd, view: () => view, setView: (v) => { view = v; shown = ''; },
     state: () => p, secret: () => sec, board: () => board };
 })();

@@ -96,6 +96,10 @@ interface Party {
     fun postChat(msg: ChatMsg)
     fun react(msgId: String, emoji: String)
     fun deleteChat(msgId: String)
+    /** For a browser behind this phone: ask the party to download a link for it (see [io.github.amruthwo.slackr.core.LinkAsk]). */
+    fun postAsk(msgId: String, ask: io.github.amruthwo.slackr.core.LinkAsk)
+    /** Takes on, declines or reports on a download request (see [io.github.amruthwo.slackr.core.AskAnswer]). */
+    fun answerAsk(answer: io.github.amruthwo.slackr.core.AskAnswer)
     fun typing()
     fun burst(emoji: String)
     /** Where to load a chat picture from. */

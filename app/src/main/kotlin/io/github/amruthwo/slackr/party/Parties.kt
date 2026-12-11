@@ -168,6 +168,8 @@ object Parties {
         _invite.value = _bridgeInvite.value ?: Invite(mesh.meshId, mesh.meshKey, mesh.name, host = lanAddress())
         _tookOver.tryEmit(Unit)
         begin(app, host)
+        // If the old host comes back (or was there all along), the two copies join up rather than running side by side.
+        watchForCopies(app, host, mesh)
     }
 
     private val _tookOver = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -293,6 +295,8 @@ object Parties {
             scope.launch { p.chat.collect { ChatNotifier.onChat(app, p, it) } },
             scope.launch { p.dms.collect { ChatNotifier.onDms(app, p, it) } },
             scope.launch { if (p is PartyClient) p.lostHost.collect { lost -> if (lost) followHeir(app, p) } },
+            // Browsers' download requests this phone took on.
+            scope.launch { if (io.github.amruthwo.slackr.share.AskTaker.canTake) io.github.amruthwo.slackr.share.AskTaker.run(app, p) },
             scope.launch {
                 p.mesh.collect { info ->
                     val m = info?.let { i -> savedMeshes().firstOrNull { it.meshId == i.meshId } } ?: return@collect

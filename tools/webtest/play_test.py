@@ -26,8 +26,10 @@ def secrets():
     out = {}
     try:
         for line in open(secrets_file).read().splitlines():
+            if "\t" not in line: continue  # caught half written
             who, js = line.split("\t", 1)
-            out[who] = None if js == "null" else json.loads(js)
+            try: out[who] = None if js == "null" else json.loads(js)
+            except ValueError: pass
     except FileNotFoundError: pass
     return out
 def wait(b, expr, s=12):
@@ -59,10 +61,27 @@ try:
     host_id, okapi_id = who["Spicy Walrus"], who["Mint Okapi"]
     name_of = {host_id: "host", okapi_id: "okapi"}
 
+    def join_all(kind, browser="popup", others=("okapi",)):
+        """Joining is optional: the game asks first. The browser answers by the card over the video (or the
+        Games tab's Join button), the others by command; everyone answering starts it."""
+        ok(wait(b, f"Play.state().kind === '{kind}' && Play.state().phase === 'JOIN'"), f"{kind}: who's playing?")
+        if browser == "popup":
+            ok(wait(b, "!!document.querySelector('#invite:not(.hidden)')", 5), f"{kind}: the join card over the video")
+            b.screenshot(shot + f"-invite-{kind}.png")
+            b.js("document.querySelector('#invite [data-a=join]').click()")
+        elif browser == "tab":
+            ok(wait(b, "!!document.querySelector('#p-join')", 5), f"{kind}: Join in Games")
+            b.js("document.querySelector('#p-join').click()")
+        for o in others: as_(o, action="JOIN")
+
     # ---------------------------------------------------------------- Blamr, started from the browser
     b.js("document.querySelector('[data-pview=blamr]').click()"); time.sleep(0.4)
     b.screenshot(shot + "-blamr-lobby.png")
     b.js("document.querySelector('#p-start').click()")
+    ok(wait(b, "Play.state().kind === 'blamr' && Play.state().phase === 'JOIN'"), "Blamr: who's playing?")
+    ok(b.js("!document.querySelector('#invite:not(.hidden)')"), "no join card for whoever started it")
+    b.screenshot(shot + "-join.png")
+    as_("host", action="JOIN"); as_("okapi", action="JOIN")
     ok(wait(b, "Play.state().kind === 'blamr' && Play.state().phase === 'PICK'"), "Blamr started from the browser")
     opts = b.js("Play.state().options")
     ok(set(opts) == {me, host_id, okapi_id}, "everyone's a suspect")
@@ -80,6 +99,7 @@ try:
 
     # ---------------------------------------------------------------- Wouldja Rathr
     as_("host", action="START", kind="rathr", rounds=3)
+    join_all("rathr", browser="tab")
     ok(wait(b, "Play.state().kind === 'rathr' && Play.state().phase === 'PICK' && !!document.querySelector('.p-side')"), "Wouldja Rathr: two sides")
     b.js("document.querySelector('[data-ppick=\"1\"]').click()")
     as_("host", action="PICK", pick=1); as_("okapi", action="PICK", pick=0)
@@ -91,10 +111,21 @@ try:
 
     # ---------------------------------------------------------------- Fibberish
     as_("host", action="START", kind="fib", rounds=2)
-    ok(wait(b, "Play.state().kind === 'fib' && Play.state().phase === 'WRITE' && !!document.querySelector('#p-lie')"), "Fibberish: write a fake")
-    b.js("document.querySelector('#p-lie').value = 'Definitely Gerald'; document.querySelector('#p-write').requestSubmit()")
-    as_("host", action="WRITE", text="A small goat"); as_("okapi", action="WRITE", text="Nineteen")
-    ok(wait(b, "Play.state().phase === 'PICK'"), "everyone wrote: find the truth")
+    join_all("fib")
+    ok(wait(b, "Play.state().kind === 'fib' && Play.state().phase === 'WRITE' && document.querySelectorAll('[data-pfib]').length === 3"),
+       "Fibberish: three questions to write fakes for, all at once")
+    ok(b.js("document.querySelector('#p-done').disabled"), "Done waits for all three")
+    b.js("""document.querySelectorAll('[data-pfib]').forEach((x, i) => { x.value = i === 2 ? '' : 'Definitely Gerald';
+        x.dispatchEvent(new Event('input', { bubbles: true })); })""")
+    b.screenshot(shot + "-fib-write.png")
+    time.sleep(1.2)
+    ok(b.js("Play.state().phase") == "WRITE" and me not in b.js("Play.state().acted"), "a draft isn't done")
+    b.js("const x = document.querySelector('[data-pfib=\"2\"]'); x.value = 'Definitely Gerald'; x.dispatchEvent(new Event('input', { bubbles: true }))")
+    b.js("document.querySelector('#p-done').click()")
+    ok(wait(b, f"Play.state().acted.includes('{me}') && document.querySelector('#p-done').disabled", 5), "Done: locked in")
+    for who, lie in (("host", "A small goat"), ("okapi", "Nineteen")): as_(who, action="DONE", texts=[lie] * 3)
+    ok(wait(b, "Play.state().phase === 'PICK'"), "everyone done: no waiting for the clock")
+    ok("Question 1 of 3" in b.js("document.querySelector('.td-meta').textContent"), "question 1 of 3")
     time.sleep(0.5)
     own = b.js("Play.secret().own")
     ok(len(own) == 1 and b.js(f"document.querySelector('[data-ppick=\"{own[0]}\"]').disabled"), "my own fake can't be picked")
@@ -106,10 +137,12 @@ try:
     time.sleep(1)
     ok(b.js(f"Play.state().gained['{me}']") == 200, "fooled two people: +200")
     b.screenshot(shot + "-fib.png")
+    ok(wait(b, "Play.state().phase === 'PICK' && Play.state().step === 1", 14), "straight on to the next question")
     as_("host", action="END"); wait(b, "Play.state().phase === 'OVER'")
 
     # ---------------------------------------------------------------- Sketchy
     as_("host", action="START", kind="sketchy", rounds=1, seconds=60)
+    join_all("sketchy")
     ok(wait(b, "Play.state().kind === 'sketchy' && Play.state().phase === 'CHOOSE'"), "Sketchy: someone picks a word")
     for turn in range(3):
         wait(b, "Play.state().phase === 'CHOOSE'")
@@ -155,6 +188,7 @@ try:
 
     # ---------------------------------------------------------------- Spyfail
     as_("host", action="START", kind="spyfail", rounds=1, seconds=60)
+    join_all("spyfail")
     ok(wait(b, "Play.state().kind === 'spyfail' && Play.state().phase === 'TALK' && !!Play.secret() && Play.secret().gameId === Play.state().gameId"), "Spyfail: dealt a role")
     gid = b.js("Play.state().gameId")
     sh, so, mine = secret_of("host", gid, None), secret_of("okapi", gid, None), b.js("Play.secret()")
@@ -181,6 +215,7 @@ try:
 
     # ---------------------------------------------------------------- Crimes Against Productivity
     as_("host", action="START", kind="cards", rounds=2, deck="clean")
+    join_all("cards")
     ok(wait(b, "Play.state().kind === 'cards' && Play.state().phase === 'PLAY' && !!Play.secret() && Play.secret().gameId === Play.state().gameId && Play.secret().hand.length === 7"), "Crimes Against Productivity: dealt seven cards")
     st = b.js("Play.state()")
     gid, judge, need = st["gameId"], st["lead"], st["need"]
@@ -206,6 +241,7 @@ try:
 
     # ---------------------------------------------------------------- Bingeo (the video keeps its size)
     as_("host", action="START", kind="bingeo")
+    join_all("bingeo")
     ok(wait(b, "Play.state().kind === 'bingeo' && document.querySelectorAll('.p-sq').length === 25"), "Bingeo: a card of 25")
     ok(not b.js("document.body.classList.contains('gaming')"), "the video isn't shrunk for Bingeo")
     for i in (10, 11, 13):

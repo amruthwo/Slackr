@@ -22,7 +22,8 @@ import kotlin.concurrent.thread
  */
 class RelayCache(
     private val dir: File,
-    private val maxBytes: Long,
+    /** The most it keeps; lowering it drops the least recently used straight away. */
+    maxBytes: Long,
     private val log: (String) -> Unit = {},
 ) {
     private class Fill(val file: File, val length: Long, val mime: String) {
@@ -31,6 +32,9 @@ class RelayCache(
         @Volatile var failed = false
         val lock = Object()
     }
+
+    @Volatile var maxBytes: Long = maxBytes
+        set(v) { field = v; makeRoom(0) }
 
     private val fills = ConcurrentHashMap<String, Fill>()
     /** Called with a video's hash once a whole, checked copy is in. */
@@ -42,6 +46,20 @@ class RelayCache(
     fun holding(): List<String> = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) && !it.name.endsWith(MIME) }?.map { it.name }.orEmpty()
 
     fun has(hash: String) = safe(hash) && File(dir, hash).isFile
+
+    /** A whole copy in the cache. */
+    data class Held(val hash: String, val file: File, val mime: String)
+
+    fun held(): List<Held> = holding().map { h -> Held(h, File(dir, h), File(dir, h + MIME).takeIf { it.isFile }?.readText() ?: "video/mp4") }
+
+    /** Bytes used by whole copies and those still arriving. */
+    fun usedBytes(): Long = held().sumOf { it.file.length() } + fills.values.filter { !it.done }.sumOf { it.have }
+
+    /** Drops one copy (it's fetched again if someone needs it). */
+    fun drop(hash: String) { if (safe(hash) && fills[hash]?.done != false) { File(dir, hash).delete(); File(dir, hash + MIME).delete(); fills.remove(hash) } }
+
+    /** Empties the cache, except copies still arriving. */
+    fun clear() = holding().forEach(::drop)
 
     /**
      * [hash] from the cache, filling it from [url] (the upstream `/media/` URL with its token) the first time.
@@ -141,7 +159,7 @@ class RelayCache(
     }
 
     /** Drops the least recently used copies until [incoming] more bytes fit. */
-    private fun makeRoom(incoming: Long) {
+    @Synchronized private fun makeRoom(incoming: Long) {
         val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) && !it.name.endsWith(MIME) }.orEmpty().sortedBy { it.lastModified() }
         var used = files.sumOf { it.length() } + fills.values.sumOf { it.length }
         for (f in files) {

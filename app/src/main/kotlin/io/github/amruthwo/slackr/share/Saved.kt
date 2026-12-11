@@ -22,9 +22,14 @@ import java.io.InputStream
  * gallery and music apps see them too, then go in the Library and, when you're in a party, in Up next.
  */
 object Saved {
-    fun folder(audio: Boolean) = if (audio) "Music/Slackr" else "Movies/Slackr"
+    /** As chosen in Settings: Movies/Slackr and Music/Slackr unless changed. */
+    fun folder(audio: Boolean) = if (audio) io.github.amruthwo.slackr.Prefs.audioFolder else io.github.amruthwo.slackr.Prefs.videoFolder
 
-    /** Copies [input] into Movies/Slackr or Music/Slackr as [name] and returns its address there. */
+    /** The folders Settings offers: shared storage only shows files under these. */
+    val videoRoots = listOf("Movies", "Download", "DCIM")
+    val audioRoots = listOf("Music", "Podcasts", "Audiobooks", "Download")
+
+    /** Copies [input] into the video or sound folder as [name] and returns its address there. */
     suspend fun store(context: Context, name: String, mime: String, input: InputStream, expectedBytes: Long = -1): Uri = withContext(Dispatchers.IO) {
         val audio = mime.startsWith("audio/")
         val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -32,7 +37,7 @@ object Saved {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(audio))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(audio) + "/")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val cr = context.contentResolver
@@ -84,7 +89,7 @@ object Downloads {
         SD("Video, 480p", "480p", 480, false, "Small file, still clear on phones."),
         HD("Video, 720p", "720p", 720, false, "Plays well on every phone and browser in the party."),
         BEST("Video, up to 1080p", "1080p", 1080, false, "Sharper, but heavier on older phones and the Wi-Fi."),
-        SOUND("Sound only", "Sound", 0, true, "For music and podcasts: an M4A, in Music/Slackr."),
+        SOUND("Sound only", "Sound", 0, true, "For music and podcasts: an M4A, kept with your music."),
     }
 
     fun running(context: Context): Flow<List<Download>> {

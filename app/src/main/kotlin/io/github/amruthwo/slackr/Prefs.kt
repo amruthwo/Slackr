@@ -92,6 +92,19 @@ object Prefs {
     }
 
     /** Fewer animations, whatever the system says (the system's "Remove animations" works too). */
+    /** Where downloads and shared videos are kept (a folder under the phone's shared storage). */
+    var videoFolder: String
+        get() = sp.getString("videoFolder", null) ?: "Movies/Slackr"
+        set(v) = sp.edit { putString("videoFolder", v) }
+    /** Where downloaded and shared sound is kept. */
+    var audioFolder: String
+        get() = sp.getString("audioFolder", null) ?: "Music/Slackr"
+        set(v) = sp.edit { putString("audioFolder", v) }
+    /** The most the cache of others' videos may take, in GB. */
+    var cacheGb: Int
+        get() = sp.getInt("cacheGb", 2)
+        set(v) = sp.edit { putInt("cacheGb", v) }
+
     private val _reduceMotion = MutableStateFlow(false)
     val reduceMotion: StateFlow<Boolean> = _reduceMotion
     fun setReduceMotion(on: Boolean) {

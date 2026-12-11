@@ -73,8 +73,8 @@ import java.net.URL
 
 /**
  * What appears when a link or a file is shared to Slackr (or a link is pasted in the Library): a sheet over the app it
- * came from. A link shows what it is and downloads in the background (full build); files are kept in Movies/Slackr or
- * Music/Slackr. Either way they go in the Library, and in Up next when you're in a party.
+ * came from. A link shows what it is and downloads in the background (full build); files are kept in the folders chosen in
+ * Settings (Movies/Slackr and Music/Slackr at first). Either way they go in the Library, and in Up next when you're in a party.
  */
 class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -238,7 +238,7 @@ private fun FilesSheet(uris: List<Uri>, onClose: () -> Unit) {
     var copying by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
     Text(if (uris.size == 1) "Add to Slackr" else "Add ${uris.size} files to Slackr", style = MaterialTheme.typography.titleLarge)
-    Text("A copy goes in Movies/Slackr (sound in Music/Slackr) and your Library" + if (inParty) ", and in Up next for the party." else ".",
+    Text("A copy goes in ${Saved.folder(false)} (sound in ${Saved.folder(true)}) and your Library" + if (inParty) ", and in Up next for the party." else ".",
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     failed?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     if (copying) Row(verticalAlignment = Alignment.CenterVertically) {

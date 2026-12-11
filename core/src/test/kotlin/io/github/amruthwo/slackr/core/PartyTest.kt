@@ -123,6 +123,10 @@ class PartyTest {
         // Crimes Against Productivity, started by Ann: everyone gets their own hand, and only their own.
         onUi { ann.playCmd(PlayCmd(PlayAction.START, kind = PlayKind.CARDS, rounds = 2)) }
         waitFor("the game reaches everyone") { listOf(host.play, ann.play, bob.play).all { it.value.kind == PlayKind.CARDS && it.value.running } }
+        assertEquals(PlayPhase.JOIN, bob.play.value.phase, "everyone is asked first")
+        onUi { host.playCmd(PlayCmd(PlayAction.JOIN)) }
+        bob.playCmd(PlayCmd(PlayAction.JOIN))
+        waitFor("everyone in: it begins") { listOf(host.play, ann.play, bob.play).all { it.value.phase == PlayPhase.PLAY } }
         assertFalse(host.game.value.running)
         host.gameCmd(GameCmd(GameAction.START)) // no trivia while another game's on
         Thread.sleep(200)
@@ -144,6 +148,9 @@ class PartyTest {
 
         // Sketchy: the artist's strokes reach everyone, and a late joiner gets the drawing so far.
         host.playCmd(PlayCmd(PlayAction.START, kind = PlayKind.SKETCHY, rounds = 1, seconds = 60))
+        waitFor("asked") { listOf(ann.play, bob.play).all { it.value.kind == PlayKind.SKETCHY && it.value.phase == PlayPhase.JOIN } }
+        onUi { ann.playCmd(PlayCmd(PlayAction.JOIN)) }
+        bob.playCmd(PlayCmd(PlayAction.JOIN))
         waitFor("choosing") { all.values.all { it.play.value.kind == PlayKind.SKETCHY && it.play.value.phase == PlayPhase.CHOOSE } }
         val artist = all.getValue(host.play.value.lead)
         waitFor("the artist's words") { artist.secret.value?.words?.size == 3 }
@@ -155,6 +162,8 @@ class PartyTest {
         onUi { artist.draw(Ink(p.gameId, p.round, 1, 2, 6, listOf(30, 30))) }
         waitFor("the stroke everywhere") { all.values.all { it.ink.value.strokes.singleOrNull()?.pts == listOf(10, 10, 20, 20, 30, 30) } }
         val cam = join(profile("Cam"))
+        waitFor("Cam is in the party") { cam.play.value.phase == PlayPhase.DRAW }
+        cam.playCmd(PlayCmd(PlayAction.JOIN))
         waitFor("Cam catches up") { cam.play.value.phase == PlayPhase.DRAW && cam.ink.value.strokes.singleOrNull()?.pts == listOf(10, 10, 20, 20, 30, 30) }
         // A guesser can't draw.
         val guesser = all.values.first { it !== artist }

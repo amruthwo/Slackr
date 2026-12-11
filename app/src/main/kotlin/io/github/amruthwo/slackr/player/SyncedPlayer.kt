@@ -35,7 +35,9 @@ import kotlin.math.max
  * and reports its numbers every 2 s. Main thread only.
  */
 class SyncedPlayer(context: Context, private val party: Party) {
-    val exo: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableAudioTrackPlaybackParams(true))
+    // Speed changes go through ExoPlayer's own pitch-keeping (not the AudioTrack's): with the AudioTrack doing it, Samsung
+    // phones playing music got a ~1 s audio buffer whose reported position slipped, and drift correction seeked every 2 s.
+    val exo: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context))
         // Seeks must land where asked. VBR MP3s otherwise seek by an average bitrate, landing hundreds of ms off,
         // and drift correction then seeks again and again (music hitching every couple of seconds).
         .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context,
@@ -222,11 +224,14 @@ class SyncedPlayer(context: Context, private val party: Party) {
             }
         }
 
+        val wasCalm = drift.calm
         when (val a = drift.update(ema, expected, nowMs)) {
             is DriftController.Action.SetSpeed -> setSpeed(a.speed)
             is DriftController.Action.Seek -> { setSpeed(1f); exo.seekTo(max(0L, a.positionMs)); errEma = null }
             DriftController.Action.None -> {}
         }
+        if (drift.calm && !wasCalm) android.util.Log.i("Sync", "seeks kept coming back (error ${ema.toInt()} ms): holding still. " +
+            "audio ${exo.audioFormat?.sampleMimeType} ${exo.audioFormat?.sampleRate} Hz, speed ${exo.playbackParameters.speed}")
     }
 
     /** Tells the sequencer this item is buffered, once (and again if it starts waiting for everyone). */

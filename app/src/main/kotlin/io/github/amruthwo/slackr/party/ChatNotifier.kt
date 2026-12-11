@@ -100,7 +100,7 @@ object ChatNotifier {
         val style = NotificationCompat.MessagingStyle(me).setConversationTitle(party.mesh.value?.name ?: "Watch party").setGroupConversation(true)
         list.forEach { m ->
             val who = Person.Builder().setName(m.authorName).setKey(m.author).build()
-            style.addMessage(m.text.ifEmpty { if (m.image != null) "📷 Picture" else "" }, m.sentAtMs, who)
+            style.addMessage(m.text.ifEmpty { if (m.image != null) "📷 Picture" else if (m.ask != null) "Can someone download ${m.ask!!.title.ifEmpty { "this link" }}?" else "" }, m.sentAtMs, who)
         }
         val open = PendingIntent.getActivity(context, 3, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)

@@ -65,25 +65,50 @@ private class DemoAdds(
         return WebJob("add-${UUID.randomUUID()}", name.substringBeforeLast('.'), "add", state = "done").also { jobs[it.id] = by to it }
     }
 
+    /**
+     * As on the phone: the link becomes a request card in chat; here the host takes it on after a moment (a link with
+     * "nobody" in it stays waiting), downloads for 3 s and adds the result for the browser ("fail": fails).
+     */
     override fun link(by: String, url: String, quality: String): WebJob {
-        val id = "dl-${UUID.randomUUID()}"
+        val id = io.github.amruthwo.slackr.core.party.newMsgId()
         val title = "Downloaded from " + (runCatching { java.net.URI(url).host }.getOrNull() ?: "a link")
-        jobs[id] = by to WebJob(id, url, "download")
+        asks[id] = by
+        party.postAsk(id, io.github.amruthwo.slackr.core.LinkAsk(url, quality, forNodeId = by, title = title, durationMs = 95_000))
         kotlin.concurrent.thread(isDaemon = true) {
-            for (p in 0..100 step 10) { Thread.sleep(300); if (jobs[id]?.second?.state != "running") return@thread; jobs[id] = by to WebJob(id, title, "download", p.toFloat()) }
-            if ("fail" in url) { jobs[id] = by to WebJob(id, title, "download", state = "failed", error = "This video is private."); return@thread }
+            Thread.sleep(1_500)
+            if ("nobody" in url || ask(id)?.state != io.github.amruthwo.slackr.core.LinkAsk.OPEN) return@thread
+            party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(id, "take"))
+            for (p in 0..100 step 10) {
+                Thread.sleep(300)
+                if (ask(id)?.state != io.github.amruthwo.slackr.core.LinkAsk.TAKEN) return@thread
+                party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(id, "progress", percent = p.toFloat()))
+            }
+            if ("fail" in url) { party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(id, "failed", error = "This video is private.")); return@thread }
             val src = mediaDir.listFiles()!!.filter { it.extension == "mp4" }.minBy { it.name }
             val f = File(dir, "$id.mp4").also { src.copyTo(it) }
-            // As on the phone: the download's row gives way to the added one.
-            jobs.remove(id)
-            jobs["add-$id"] = by to WebJob("add-$id", title, "add", state = "done")
             add(by, f, title)
+            party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(id, "done"))
         }
-        return jobs[id]!!.second
+        return view(id, by)!!
     }
 
-    override fun jobs(by: String) = jobs.values.filter { it.first == by }.map { it.second }.sortedBy { it.id }
+    private val asks = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun ask(id: String) = party.chat.value.firstOrNull { it.msgId == id }?.ask
+    private fun view(id: String, by: String): WebJob? {
+        if (asks[id] != by) return null
+        val a = ask(id) ?: return WebJob(id, "a link", "ask")
+        val L = io.github.amruthwo.slackr.core.LinkAsk
+        return when (a.state) {
+            L.OPEN -> WebJob(id, a.title, "ask")
+            L.TAKEN -> WebJob(id, a.title, "download", a.percent)
+            L.DONE -> WebJob(id, a.title, "download", state = "done")
+            else -> WebJob(id, a.title, "download", state = "failed", error = a.error)
+        }
+    }
+
+    override fun jobs(by: String) = jobs.values.filter { it.first == by }.map { it.second }.sortedBy { it.id } + asks.keys.mapNotNull { view(it, by) }
     override fun cancel(by: String, id: String) {
+        if (asks[id] == by) { party.answerAsk(io.github.amruthwo.slackr.core.AskAnswer(id, "cancel")); return }
         jobs[id]?.takeIf { it.first == by && it.second.state == "running" }?.let { jobs[id] = by to it.second.copy(state = "failed", error = "Cancelled") }
     }
 }

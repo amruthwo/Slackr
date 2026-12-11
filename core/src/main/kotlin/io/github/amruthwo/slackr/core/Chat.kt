@@ -13,6 +13,50 @@ data class VideoRef(val itemId: String, val positionMs: Long, val title: String 
 data class ChatImage(val hash: String, val type: String, val width: Int = 0, val height: Int = 0, val bytes: Long = 0)
 
 /**
+ * A browser asking the party to download a link for it (browsers can't): shown in chat as a card. Any phone that can
+ * download takes it on with Accept; the host or a moderator can decline it, and whoever asked can cancel it.
+ */
+@Serializable
+data class LinkAsk(
+    val url: String,
+    /** "LOW", "SD", "HD", "BEST" or "SOUND". */
+    val quality: String = "HD",
+    /** The browser it's for (the item is theirs once it's added). */
+    val forNodeId: String,
+    val title: String = "",
+    val durationMs: Long = 0,
+    /** A picture of it on the web, if the phone that posted it could find one. */
+    val thumb: String = "",
+    val state: String = OPEN,
+    val takenBy: String = "",
+    val takenName: String = "",
+    /** 0..100 while downloading, -1 when not known. */
+    val percent: Float = -1f,
+    val error: String? = null,
+) {
+    val active get() = state == OPEN || state == TAKEN
+
+    companion object {
+        const val OPEN = "open"
+        const val TAKEN = "taken"
+        const val DONE = "done"
+        const val FAILED = "failed"
+        const val DECLINED = "declined"
+    }
+}
+
+/** The phone a browser joined through → host: post [ask] in chat for that browser. */
+@Serializable @SerialName("askPost")
+data class AskPost(val msgId: String, val ask: LinkAsk) : Msg
+
+/**
+ * Node → host, about a [LinkAsk]: [action] "take" (I'll download it), "decline" (host or moderator), "cancel" (whoever
+ * asked), or from the phone that took it: "progress", "done" or "failed".
+ */
+@Serializable @SerialName("askAnswer")
+data class AskAnswer(val msgId: String, val action: String, val percent: Float = -1f, val error: String? = null) : Msg
+
+/**
  * A group chat message. A node sends one with only [msgId], [text] and maybe [replyTo]/[videoRef]; the host fills
  * in who sent it and when, numbers it, and sends it to everyone. The same [msgId] again replaces it (reactions,
  * deletion), so a message is always shown in its latest form.
@@ -35,6 +79,8 @@ data class ChatMsg(
     val deleted: Boolean = false,
     /** A note from the party itself ("Ana muted Ben for 5 minutes"), shown as a quiet line. */
     val system: Boolean = false,
+    /** A browser's download request (see [LinkAsk]). */
+    val ask: LinkAsk? = null,
 ) : Msg
 
 /** Host → a joiner: the recent messages, oldest first. */
@@ -102,7 +148,10 @@ class ChatRoom(
     @Synchronized fun restore(saved: List<ChatMsg>) {
         messages.clear()
         saved.takeLast(Chat.HISTORY).forEach { m ->
-            messages[m.msgId] = if (m.image == null) m else m.copy(image = null, text = m.text.ifEmpty { "📷 (a picture from last time)" })
+            var r = if (m.image == null) m else m.copy(image = null, text = m.text.ifEmpty { "📷 (a picture from last time)" })
+            // Nobody is downloading it any more.
+            if (r.ask?.active == true) r = r.copy(ask = r.ask!!.copy(state = LinkAsk.FAILED, error = "Asked last time", percent = -1f))
+            messages[m.msgId] = r
         }
         seq = saved.maxOfOrNull { it.seq } ?: 0
     }
@@ -120,6 +169,57 @@ class ChatRoom(
         messages[stamped.msgId] = stamped
         while (messages.size > Chat.HISTORY) messages.remove(messages.keys.first())
         return stamped
+    }
+
+    /** A browser's download request, posted for [author] (the browser) by the phone it joined through. */
+    @Synchronized fun postAsk(msgId: String, ask: LinkAsk, author: Profile): ChatMsg? {
+        if (msgId.isBlank() || msgId.length > 64 || messages.containsKey(msgId)) return null
+        if (!ask.url.startsWith("http://") && !ask.url.startsWith("https://")) return null
+        val clean = LinkAsk(
+            url = ask.url.take(2000), quality = ask.quality.take(8), forNodeId = author.nodeId, title = ask.title.trim().take(200),
+            durationMs = ask.durationMs.coerceIn(0, 100L * 3600_000),
+            thumb = ask.thumb.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.take(2000).orEmpty(),
+        )
+        val m = ChatMsg(msgId = msgId, author = author.nodeId, authorName = author.name, sentAtMs = nowMs(), seq = ++seq, ask = clean)
+        messages[msgId] = m
+        while (messages.size > Chat.HISTORY) messages.remove(messages.keys.first())
+        return m
+    }
+
+    @Synchronized fun find(msgId: String): ChatMsg? = messages[msgId]
+
+    /**
+     * [by] answers a request (see [AskAnswer]). [canDecline]: the host or a moderator. Returns the updated message,
+     * or null if that answer isn't theirs to give (or changes nothing).
+     */
+    @Synchronized fun answerAsk(msgId: String, by: Profile, action: String, percent: Float, error: String?, canDecline: Boolean,
+                                /** [by] is the phone the asking browser joined through (it cancels for it). */
+                                forAsker: Boolean = false): ChatMsg? {
+        val m = messages[msgId]?.takeIf { !it.deleted } ?: return null
+        val a = m.ask ?: return null
+        val mine = a.takenBy == by.nodeId && a.state == LinkAsk.TAKEN
+        val next = when (action) {
+            "take" -> if (a.state == LinkAsk.OPEN && !by.isWeb) a.copy(state = LinkAsk.TAKEN, takenBy = by.nodeId, takenName = by.name, percent = -1f) else null
+            "decline" -> if (a.active && canDecline) a.copy(state = LinkAsk.DECLINED, error = "Declined by ${by.name}") else null
+            "cancel" -> if (a.active && (by.nodeId == a.forNodeId || forAsker)) a.copy(state = LinkAsk.DECLINED, error = "Cancelled") else null
+            "progress" -> if (mine) a.copy(percent = percent.coerceIn(0f, 100f)) else null
+            "done" -> if (mine) a.copy(state = LinkAsk.DONE, percent = 100f) else null
+            "failed" -> if (mine) a.copy(state = LinkAsk.FAILED, error = error?.take(200) ?: "Couldn't download it") else null
+            else -> null
+        } ?: return null
+        val updated = m.copy(ask = next)
+        messages[msgId] = updated
+        return updated
+    }
+
+    /** [nodeId] left with requests unfinished: back to open, for someone else to take. */
+    @Synchronized fun reopenAsks(nodeId: String): List<ChatMsg> = messages.values.filter { it.ask?.state == LinkAsk.TAKEN && it.ask.takenBy == nodeId }.map { m ->
+        m.copy(ask = m.ask!!.copy(state = LinkAsk.OPEN, takenBy = "", takenName = "", percent = -1f)).also { messages[m.msgId] = it }
+    }
+
+    /** [phone] is downloading (or has downloaded) a request for browser [forNodeId], so it may add the result for them. */
+    @Synchronized fun tookFor(phone: String, forNodeId: String) = messages.values.any {
+        it.ask?.let { a -> a.takenBy == phone && a.forNodeId == forNodeId && (a.state == LinkAsk.TAKEN || a.state == LinkAsk.DONE) } == true
     }
 
     /** A quiet line from the party itself, such as a moderation note. */
@@ -146,7 +246,7 @@ class ChatRoom(
     @Synchronized fun delete(msgId: String, nodeId: String, isHost: Boolean): ChatMsg? {
         val m = messages[msgId] ?: return null
         if (m.deleted || (m.author != nodeId && !isHost)) return null
-        val updated = m.copy(text = "", deleted = true, reactions = emptyMap(), videoRef = null, image = null)
+        val updated = m.copy(text = "", deleted = true, reactions = emptyMap(), videoRef = null, image = null, ask = null)
         messages[msgId] = updated
         return updated
     }
