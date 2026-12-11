@@ -95,7 +95,29 @@ class Screenshots {
         item(4, "Offsite Bloopers", 30_000, people[0].profile),
     )
 
+    // Music and podcasts: a song with cover art and a podcast episode without.
+    private val song = Item("i5", "h5", "Synergy Shuffle", 150_000, 2_400_000, 0, 0, "", "audio/mp4a-latm", "audio/mp4",
+        Contributor(me.nodeId, me.name), sources = listOf(me.nodeId), artist = "The Stand-Ups", album = "Out of Office")
+    private val episode = Item("i6", "h6", "Ep. 12: Reply All Considered Harmful", 1_200_000, 7_200_000, 0, 0, "", "audio/mpeg", "audio/mpeg",
+        Contributor("a2", "Synergy Octopus"), sources = listOf("a2"), artist = "Circle Back", album = "Circle Back")
+
+    private fun audioParty(podcast: Boolean) = FakeParty(
+        isHost = false, me = me,
+        playlist = PlaylistState(1, 7, items + song + episode, if (podcast) 5 else 4),
+        state = (if (podcast) episode else song).let {
+            PlaybackState(1, 3, it.itemId, it.contentHash, it.durationMs, playing = true, anchorMeshNs = 1_000_000_000L,
+                anchorPositionMs = if (podcast) 512_000 else 48_000, rate = if (podcast) 1.5 else 1.0)
+        },
+        roster = people, chat = demoChat,
+    )
+
+    @Test fun music() { loadThumbs(); shot("26-music") { PartyScreen(audioParty(podcast = false), onLeft = {}) } }
+
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun podcastLandscape() { loadThumbs(); shot("27-podcast-landscape") { PartyScreen(audioParty(podcast = true), onLeft = {}) } }
+
     private fun loadThumbs() {
+        javaClass.getResourceAsStream("/demo/synergy-shuffle.jpg")?.use { thumbCache.put("h5", BitmapFactory.decodeStream(it)) }
         val names = listOf("demo-day", "quarterly-vibes", "synergy-llama-live", "offsite-bloopers")
         names.forEachIndexed { i, n ->
             javaClass.getResourceAsStream("/demo/$n.jpg")?.use { thumbCache.put("h${i + 1}", BitmapFactory.decodeStream(it)) }

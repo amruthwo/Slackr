@@ -34,6 +34,9 @@ const ICON = {
   picture: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
   send: 'M3.4 20.4l17.45-7.48c.81-.35.81-1.49 0-1.84L3.4 3.6c-.66-.29-1.39.2-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z',
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+  music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
+  skipBack: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
+  skipAhead: 'M18 13c0 3.31-2.69 6-6 6s-6-2.69-6-6 2.69-6 6-6v4l5-5-5-5v4c-4.42 0-8 3.58-8 8s3.58 8 8 8 8-3.58 8-8h-2z',
   playNow: 'M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
@@ -393,7 +396,13 @@ function isStalled() {
 function playVideo() {
   video.play().catch((e) => { if (e.name === 'NotAllowedError') { started = false; render(); } });
 }
-function setRate(r) { if (video.playbackRate !== r) { video.playbackRate = r; video.defaultPlaybackRate = 1; } }
+// [r] is drift correction's nudge (around 1); the party's speed (1.5× for a podcast) goes on top.
+let nudge = 1;
+function setRate(r) {
+  nudge = r;
+  const t = r * ((state && state.rate) || 1);
+  if (Math.abs(video.playbackRate - t) > 1e-4) { video.playbackRate = t; video.defaultPlaybackRate = 1; }
+}
 function seekTo(ms) { if (!video.seeking) { seekStartedAt = performance.now(); video.currentTime = Math.max(0, ms) / 1000; } }
 video.addEventListener('seeked', () => { if (seekStartedAt != null) { lastSeekLatency = performance.now() - seekStartedAt; seekStartedAt = null; } });
 
@@ -442,6 +451,7 @@ function tick() {
   const now = clock.toMesh(nowNs());
   const nowMs = performance.now();
   const expected = positionAt(s, now);
+  setRate(nudge); // picks up a new party speed
   const cur = video.currentTime * 1000;
 
   if (!s.playing) {
@@ -529,6 +539,85 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------------ rendering
 const itemById = (id) => playlist.items.find((i) => i.itemId === id);
+
+// ------------------------------------------------------------------ music and podcasts
+const isAudio = (it) => !!it && ((it.container || '').startsWith('audio/') || (!it.videoCodec && !it.width && !!it.audioCodec));
+const audioNow = () => !!(state && state.itemId && isAudio(itemById(state.itemId)));
+/** One of the four brand colors, picked by the file, for music with no cover art (as on Android). */
+function artColor(it) {
+  let h = 0; for (const c of it.contentHash) h = (Math.imul(31, h) + c.charCodeAt(0)) | 0;
+  return ['#36c5f0', '#2eb67d', '#e01e5a', '#ecb22e'][(h & 0x7fffffff) % 4];
+}
+const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
+let audioKey = null;
+/** Cover art, title and artist on the stage, with skip back 15 s, ahead 30 s and everyone's speed. */
+function renderAudio(item, s) {
+  const box = $('#audio-stage');
+  const on = !!(item && isAudio(item));
+  box.classList.toggle('hidden', !on);
+  $('#stage').classList.toggle('audio', on);
+  if (!on) { audioKey = null; return; }
+  const rate = (s && s.rate) || 1, playing = !!(s && s.playing), can = canControl();
+  const key = [item.itemId, rate, playing, can].join('|');
+  if (key === audioKey) return;
+  audioKey = key;
+  const art = `url('${thumbPath(esc(item.contentHash))}')`;
+  const sub = [item.artist, item.album !== item.artist ? item.album : ''].filter(Boolean).map(esc).join(' · ');
+  const opts = RATES.concat(RATES.includes(rate) ? [] : [rate]).map((r) => `<option value="${r}" ${r === rate ? 'selected' : ''}>${r}×</option>`).join('');
+  box.innerHTML = `<div class="as-bg" style="background-image:${art}, linear-gradient(${artColor(item)}, #000)"></div>
+    <div class="as-row">
+      <div class="as-cover" style="--tint:${artColor(item)}">${svg('music')}<span class="art" style="background-image:${art}"></span></div>
+      <div class="as-text">
+        <div class="as-title"><span>${esc(item.title)}</span>${playing ? '<span class="as-bars"><i></i><i></i><i></i></span>' : ''}</div>
+        ${sub ? `<div class="as-sub">${sub}</div>` : ''}
+        <div class="as-btns">
+          <button class="as-skip" data-skip="-15" aria-label="Back 15 seconds" ${can ? '' : 'disabled'}>${svg('skipBack')}<b>15</b></button>
+          <select id="as-rate" aria-label="Speed for everyone" title="Speed for everyone" ${can ? '' : 'disabled'}>${opts}</select>
+          <button class="as-skip" data-skip="30" aria-label="Ahead 30 seconds" ${can ? '' : 'disabled'}>${svg('skipAhead')}<b>30</b></button>
+        </div>
+      </div>
+    </div>`;
+}
+function skipBy(ms) {
+  if (!state || !state.itemId || !clock.ready) return;
+  const pos = positionAt(state, clock.toMesh(nowNs()));
+  cmd('SEEK', { positionMs: Math.round(Math.max(0, Math.min(pos + ms, Math.max(0, state.durationMs - 1000)))) });
+}
+$('#audio-stage').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-skip]');
+  if (b) { e.stopPropagation(); skipBy(Number(b.dataset.skip) * 1000); }
+});
+$('#audio-stage').addEventListener('change', (e) => {
+  if (e.target.id === 'as-rate') cmd('SET_RATE', { rate: Number(e.target.value) });
+});
+
+// The lock screen, the notification shade and headphones: what's playing, and the party's buttons.
+let msKey = null;
+function mediaSessionUpdate(item, s) {
+  if (!('mediaSession' in navigator)) return;
+  const key = item ? item.itemId : '';
+  if (key !== msKey) {
+    msKey = key;
+    try {
+      navigator.mediaSession.metadata = item ? new MediaMetadata({
+        title: item.title, artist: item.artist || (mesh ? mesh.name : ''), album: item.album || '',
+        artwork: [{ src: new URL(thumbPath(item.contentHash), location.href).href, type: 'image/jpeg' }],
+      }) : null;
+    } catch (e) { /* older browsers */ }
+  }
+  navigator.mediaSession.playbackState = !item ? 'none' : s && (s.playing || s.waiting) ? 'playing' : 'paused';
+}
+if ('mediaSession' in navigator) {
+  const on = (action, f) => { try { navigator.mediaSession.setActionHandler(action, f); } catch (e) { /* not supported here */ } };
+  const ok = () => started && canControl();
+  on('play', () => { if (ok()) cmd('PLAY'); });
+  on('pause', () => { if (ok()) cmd('PAUSE'); });
+  on('nexttrack', () => { if (ok()) cmd('NEXT'); });
+  on('previoustrack', () => { if (ok()) cmd('PREVIOUS'); });
+  on('seekbackward', (d) => { if (ok()) skipBy(-1000 * ((d && d.seekOffset) || 15)); });
+  on('seekforward', (d) => { if (ok()) skipBy(1000 * ((d && d.seekOffset) || 30)); });
+  on('seekto', (d) => { if (ok() && d && d.seekTime != null) cmd('SEEK', { positionMs: Math.round(d.seekTime * 1000) }); });
+}
 const memberName = (id) => { const m = roster.find((x) => x.profile.nodeId === id); return m ? m.profile.name : null; };
 function avatar(p, cls = '') { return `<span class="avatar av-${esc(p.color || 'BLUE')} ${cls}">${esc(p.emoji || '🙂')}</span>`; }
 
@@ -549,11 +638,14 @@ function render() {
   if (link === 'refused') msg.innerHTML = esc(refusal || "The host didn't let this browser join.");
   else if (link === 'knock') msg.innerHTML = knockHtml();
   else if (link !== 'connected') msg.innerHTML = `<div><div class="spinner"></div>${link === 'reconnecting' ? 'Lost the host. Trying again…' : link === 'held' ? 'Waiting for the host to let you in…' : 'Joining…'}</div>`;
-  else if (!s || !s.itemId) msg.innerHTML = playlist.items.length ? 'Nothing playing. Pick something from Up next.' : 'Nothing playing yet.<br>Add videos from the app on an Android phone.';
-  else if (unsupported) msg.innerHTML = `This browser can't play this video (${esc(unsupported)}).<br>Ask whoever added it to convert it for everyone.`;
+  else if (!s || !s.itemId) msg.innerHTML = playlist.items.length ? 'Nothing playing. Pick something from Up next.' : 'Nothing playing yet.<br>Add videos or music from the app on an Android phone.';
+  else if (unsupported) msg.innerHTML = `This browser can't play this ${item && isAudio(item) ? 'file' : 'video'} (${esc(unsupported)}).<br>Ask whoever added it to convert it for everyone.`;
   else if (s.waiting) msg.innerHTML = '<div><div class="spinner"></div>Getting everyone ready…</div>';
   else msg.innerHTML = '';
   $('#start-btn').classList.toggle('hidden', started || link !== 'connected' || !s || !s.itemId);
+  renderAudio(link === 'connected' && !unsupported ? item : null, s);
+  $('#start-btn').textContent = item && isAudio(item) ? 'Tap to listen' : 'Tap to watch';
+  mediaSessionUpdate(link === 'connected' ? item : null, s);
 
   const playing = !!(s && (s.playing || s.waiting));
   const pb = $('#play-btn');
@@ -600,12 +692,15 @@ function renderUpNext() {
     const cur = i === playlist.currentIndex;
     const gone = playlist.unavailable.includes(it.itemId);
     const by = it.contributor.nodeId === nodeId ? 'you' : (memberName(it.contributor.nodeId) || it.contributor.name);
-    const meta = cur ? '<span class="now">Now playing</span>' : gone ? 'Unavailable: whoever added it left' : `Added by ${esc(by)}`;
+    const meta = (it.artist && !gone ? `${esc(it.artist)} · ` : '') +
+      (cur ? '<span class="now">Now playing</span>' : gone ? 'Unavailable: whoever added it left' : `Added by ${esc(by)}`);
     return `<div class="row-wrap" data-id="${esc(it.itemId)}">
       <div class="swipe-bg next">${svg('next')}Play next</div><div class="swipe-bg del">Remove${svg('del')}</div>
       <div class="item ${cur ? 'current' : ''} ${gone ? 'unavailable' : ''}">
         <div class="handle" aria-label="Drag to reorder">${svg('drag')}</div>
-        <div class="thumb" style="background-image:url('${thumbPath(esc(it.contentHash))}')"><span class="dur">${fmt(it.durationMs)}</span></div>
+        ${isAudio(it)
+          ? `<div class="thumb audio" style="--tint:${artColor(it)}">${svg('music')}<span class="art" style="background-image:url('${thumbPath(esc(it.contentHash))}')"></span><span class="dur">${fmt(it.durationMs)}</span></div>`
+          : `<div class="thumb" style="background-image:url('${thumbPath(esc(it.contentHash))}')"><span class="dur">${fmt(it.durationMs)}</span></div>`}
         <div class="item-text"><div class="item-title">${esc(it.title)}</div><div class="item-meta">${meta}</div></div>
       </div></div>`;
   }).join('');
@@ -782,12 +877,12 @@ function showControls(stay) {
   const c = $('#controls');
   c.classList.remove('faded');
   clearTimeout(controlsTimer);
-  if (!stay && state && state.playing) controlsTimer = setTimeout(() => c.classList.add('faded'), 3000);
+  if (!stay && state && state.playing && !audioNow()) controlsTimer = setTimeout(() => c.classList.add('faded'), 3000);
 }
 $('#stage').addEventListener('click', (e) => {
   if (holdTimer === 'fired') { holdTimer = null; return; }
   const c = $('#controls');
-  if (e.target === c || e.target === video) { if (c.classList.contains('faded')) showControls(); else if (state && state.playing) c.classList.add('faded'); }
+  if (e.target === c || e.target === video) { if (c.classList.contains('faded')) showControls(); else if (state && state.playing && !audioNow()) c.classList.add('faded'); }
 });
 $('#stage').addEventListener('mousemove', () => showControls());
 function userStart() {

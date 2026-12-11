@@ -64,5 +64,7 @@ try:
     time.sleep(1)
     ok(b.js("link") == "refused" and "removed you" in (b.js("refusal") or ""), "kicked: Ben is told why")
 finally:
+    # Leave the demo party as we found it, so tests run after this one (chat, say) aren't held up by slow mode.
+    host(action="SET_SLOW_MODE", seconds=0); host(action="UNPIN"); host(action="SET_MODE", mode="OPEN")
     a.close(); b.close()
 sys.exit(1 if fails else 0)

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -119,6 +120,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import io.github.amruthwo.slackr.Prefs
 import io.github.amruthwo.slackr.core.CmdAction
 import io.github.amruthwo.slackr.core.Compat
@@ -380,6 +387,9 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
     val showStats by Prefs.showStats.collectAsState()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     if (!pip) (party as? io.github.amruthwo.slackr.core.party.PartyHost)?.let { LobbyPrompt(it) }
+    // Music and podcasts: cover art and names instead of a picture, and the controls stay up.
+    val item = playlist.items.firstOrNull { it.itemId == state.itemId }
+    val audio = item?.isAudio == true
 
     // After a big jump in a long video, a marker on the progress bar takes everyone back (for a minute).
     val jump = remember { io.github.amruthwo.slackr.core.JumpBack() }
@@ -399,8 +409,8 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
         delay((jump.showForMs - (System.currentTimeMillis() - m.atMs)).coerceAtLeast(0))
         mark = jump.visible(System.currentTimeMillis())
     }
-    LaunchedEffect(lastTouch, state.playing) {
-        if (state.playing) { delay(if (mark != null) 6_000 else 3_000); controls = false } else controls = true
+    LaunchedEffect(lastTouch, state.playing, audio) {
+        if (state.playing && !audio) { delay(if (mark != null) 6_000 else 3_000); controls = false } else controls = true
     }
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
@@ -414,7 +424,7 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
                         Prefs.setShowStats(!Prefs.showStats.value)
                         do { val e = awaitPointerEvent() } while (e.changes.any { it.pressed })
                     }
-                    1 -> { controls = !controls; lastTouch = System.currentTimeMillis() }
+                    1 -> { if (!audio) controls = !controls; lastTouch = System.currentTimeMillis() }
                     else -> {}
                 }
             }
@@ -422,13 +432,14 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
         contentAlignment = Alignment.Center,
     ) {
         val aspect = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 16f / 9f
-        if (state.itemId != null && player == null) {
+        if (state.itemId != null && player == null && !audio) {
             // No player (screenshot tests): the thumbnail stands in for the video.
             thumbCache.get(state.contentHash ?: "")?.let {
                 Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
         }
-        if (state.itemId != null && player != null) {
+        if (audio && item != null) AudioStage(party, item, state, perms.canControl, pip)
+        if (state.itemId != null && player != null && !audio) {
             // A new player (this phone took over hosting) needs its own surface: the old one stays with the old player.
             androidx.compose.runtime.key(player) {
                 AndroidView(
@@ -440,7 +451,7 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
         }
         val msg = when {
             status != LinkStatus.CONNECTED -> null
-            state.itemId == null && playlist.items.isEmpty() -> "Nothing queued yet. Add videos from the Library."
+            state.itemId == null && playlist.items.isEmpty() -> "Nothing queued yet. Add videos or music from the Library."
             state.itemId == null -> "Nothing playing. Pick something from Up next."
             else -> null
         }
@@ -476,6 +487,92 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
         }
         BurstLayer(party)
         if (showStats && player != null) StatsOverlay(party, player.stats.collectAsState().value, Modifier.align(Alignment.TopStart).padding(8.dp))
+    }
+}
+
+/**
+ * What's on the stage for music and podcasts: the cover art (or a colored tile with a note), the title and artist,
+ * skip back 15 s and ahead 30 s, and everyone's speed. The usual controls bar stays along the bottom.
+ */
+@Composable
+private fun AudioStage(party: Party, item: Item, s: PlaybackState, canControl: Boolean, pip: Boolean) {
+    val art = rememberThumb(party, item)
+    val tint = artColor(item)
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // The art, blurred and dimmed, fills the stage behind (Android 12 and up blur; older phones just dim it).
+        if (art != null) Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().blur(36.dp).graphicsLayer { alpha = 0.55f })
+        else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tint.copy(alpha = 0.55f), Color.Black))))
+        @Composable fun Cover(mod: Modifier) = Box(mod.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(tint), contentAlignment = Alignment.Center) {
+            if (art != null) Image(art.asImageBitmap(), item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Icon(Glyphs.Music, null, tint = Color.White, modifier = Modifier.fillMaxSize(0.45f))
+        }
+        if (pip) { Cover(Modifier.align(Alignment.Center).fillMaxHeight(0.8f)); return@Box }
+        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 52.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Cover(Modifier.fillMaxHeight().heightIn(max = 300.dp))
+            Column(Modifier.weight(1f, fill = false).widthIn(max = 440.dp).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (s.playing) Bars(Modifier.padding(start = 8.dp))
+                }
+                listOf(item.artist, item.album.takeIf { it != item.artist }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                    Text(it, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    val white = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.35f))
+                    fun skip(byMs: Long) {
+                        val now = party.meshNow() ?: return
+                        Parties.command(CmdAction.SEEK, positionMs = (s.positionAt(now) + byMs).coerceIn(0, maxOf(0, s.durationMs - 1_000)))
+                    }
+                    @Composable fun Skip(glyph: androidx.compose.ui.graphics.vector.ImageVector, secs: Int, label: String) =
+                        IconButton(onClick = { skip(secs * 1_000L) }, enabled = canControl, colors = white, modifier = Modifier.size(44.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(glyph, label, Modifier.size(34.dp))
+                                Text("${kotlin.math.abs(secs)}", fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
+                            }
+                        }
+                    Skip(Glyphs.SkipBack, -15, "Back 15 seconds")
+                    Speed(s.rate, canControl)
+                    Skip(Glyphs.SkipAhead, 30, "Ahead 30 seconds")
+                }
+            }
+        }
+    }
+}
+
+/** Everyone's speed, for podcasts. Anyone who can control playback can change it; it goes back to 1× for the next item. */
+@Composable
+private fun Speed(rate: Double, canControl: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    fun label(r: Double) = (if (r == r.toLong().toDouble()) "${r.toLong()}" else "$r".trimEnd('0')) + "×"
+    Box {
+        Surface(onClick = { open = true }, enabled = canControl, shape = CircleShape, color = Color.White.copy(alpha = 0.18f), contentColor = Color.White,
+            modifier = Modifier.padding(horizontal = 4.dp).semantics { contentDescription = "Speed for everyone: ${label(rate)}" }) {
+            Text(label(rate), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            Text("Speed for everyone", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            listOf(0.75, 1.0, 1.25, 1.5, 1.75, 2.0).forEach { r ->
+                DropdownMenuItem(text = { Text(label(r), fontWeight = if (r == rate) FontWeight.Bold else null) },
+                    onClick = { open = false; Parties.party.value?.command(Cmd(CmdAction.SET_RATE, rate = r)) })
+            }
+        }
+    }
+}
+
+/** Three little bars that bounce while the music plays. */
+@Composable
+private fun Bars(modifier: Modifier) {
+    val still = rememberReducedMotion()
+    val t = rememberInfiniteTransition(label = "bars")
+    Row(modifier.height(14.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+        listOf(520 to 0.6f, 380 to 1f, 610 to 0.4f).forEach { (ms, rest) ->
+            val h = if (still) rest else t.animateFloat(0.25f, 1f, infiniteRepeatable(tween(ms), RepeatMode.Reverse), label = "bar").value
+            Box(Modifier.width(3.dp).fillMaxHeight(h).background(Color.White, RoundedCornerShape(1.dp)))
+        }
     }
 }
 
@@ -919,17 +1016,22 @@ private fun CompatDialog(p: LocalMedia.Probed, others: Int, onChoose: (CompatCho
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(p.item.title, fontWeight = FontWeight.Bold)
-                Text(if (everywhere) "Some phones, iPhones or browsers can't play this kind of video (${p.item.container.substringAfter('/')}, ${p.item.videoCodec.substringAfter('/')})."
-                    else "It's bigger than 720p, which is heavy on older phones and on the Wi-Fi.")
-                Text("Converting makes a copy everyone can play (720p MP4). Your original isn't touched. It takes a few minutes on this phone.",
+                val audio = p.item.isAudio
+                Text(when {
+                    audio -> "Some phones, iPhones or browsers can't play this kind of sound file (${p.item.container.substringAfter('/')}, ${p.item.audioCodec.substringAfter('/')})."
+                    everywhere -> "Some phones, iPhones or browsers can't play this kind of video (${p.item.container.substringAfter('/')}, ${p.item.videoCodec.substringAfter('/')})."
+                    else -> "It's bigger than 720p, which is heavy on older phones and on the Wi-Fi."
+                })
+                Text(if (audio) "Converting makes a copy everyone can play (M4A). Your original isn't touched. It takes a minute or two on this phone."
+                    else "Converting makes a copy everyone can play (720p MP4). Your original isn't touched. It takes a few minutes on this phone.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { small = !small }) {
+                if (!audio) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { small = !small }) {
                     Checkbox(small, onCheckedChange = { small = it })
                     Text("Smaller (480p), for lots of people or a slow hotspot")
                 }
                 if (others > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { forAll = !forAll }) {
                     Checkbox(forAll, onCheckedChange = { forAll = it })
-                    Text("Do the same for the rest of these videos")
+                    Text(if (audio) "Do the same for the rest of these" else "Do the same for the rest of these videos")
                 }
             }
         },
@@ -998,7 +1100,8 @@ private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistStat
                     Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = if (gone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                     Text(
-                        when { current -> "Now playing"; gone -> "Unavailable: whoever added it left"; else -> "Added by $by" },
+                        (if (item.artist.isNotEmpty() && !gone) "${item.artist} · " else "") +
+                            when { current -> "Now playing"; gone -> "Unavailable: whoever added it left"; else -> "Added by $by" },
                         style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = if (current) LocalSemantic.current.live else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1010,8 +1113,9 @@ private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistStat
 
 internal val thumbCache = android.util.LruCache<String, Bitmap>(64)
 
+/** A video's thumbnail, or a song's cover art, from whichever phone has the file. */
 @Composable
-private fun Thumb(party: Party, item: Item, modifier: Modifier) {
+internal fun rememberThumb(party: Party, item: Item): Bitmap? {
     val bmp by produceState(thumbCache.get(item.contentHash), item.contentHash) {
         if (value != null) return@produceState
         val url = party.mediaUrl(item.contentHash)?.replace("/media/", "/thumb/") ?: return@produceState
@@ -1019,12 +1123,27 @@ private fun Thumb(party: Party, item: Item, modifier: Modifier) {
             runCatching {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 5_000; c.readTimeout = 10_000
-                c.inputStream.use { BitmapFactory.decodeStream(it) }.also { thumbCache.put(item.contentHash, it) }
+                c.inputStream.use { BitmapFactory.decodeStream(it) }?.also { thumbCache.put(item.contentHash, it) }
             }.getOrNull()
         }
     }
-    Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    return bmp
+}
+
+/** One of the four brand colors, picked by the file, for music with no cover art. */
+internal fun artColor(item: Item) = listOf(Color(0xFF36C5F0), Color(0xFF2EB67D), Color(0xFFE01E5A), Color(0xFFECB22E))[
+    (item.contentHash.hashCode() and 0x7fffffff) % 4]
+
+@Composable
+private fun Thumb(party: Party, item: Item, modifier: Modifier) {
+    val bmp = rememberThumb(party, item)
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(if (item.isAudio && bmp == null) artColor(item) else MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        if (item.isAudio && bmp == null) Icon(Glyphs.Music, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(26.dp))
+        // Square cover art sits in the middle of the 16:9 tile, on its own colors blurred behind it.
+        if (item.isAudio && bmp != null) {
+            Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().blur(8.dp))
+            Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        } else bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         Text(fmt(item.durationMs), color = Color.White, style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
     }

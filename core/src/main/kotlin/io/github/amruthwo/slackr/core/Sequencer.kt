@@ -23,6 +23,8 @@ class Sequencer(
         const val LEAD_PER_EXTRA_HOP_MS = 300L
         const val MAX_LEAD_MS = 3_000L
         const val MAX_BOOKMARKS = 50
+        const val MIN_RATE = 0.5
+        const val MAX_RATE = 3.0
 
         /** "Previous" restarts the current item if it's further in than this. */
         const val RESTART_MS = 5_000L
@@ -203,6 +205,14 @@ class Sequencer(
                         }
                     }
                 }
+                true
+            }
+            CmdAction.SET_RATE -> {
+                // Podcasts at 1.5×: re-anchored where everyone is now, so nobody stops; players pick up the new speed.
+                val r = cmd.rate ?: return false
+                if (state.itemId == null || r < MIN_RATE || r > MAX_RATE || r == state.rate) return false
+                val t = now()
+                publish(state.copy(rate = r, anchorMeshNs = t, anchorPositionMs = state.positionAt(t)))
                 true
             }
             CmdAction.PAUSE -> {

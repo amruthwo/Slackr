@@ -119,8 +119,11 @@ class SyncedPlayer(context: Context, private val party: Party) {
         exo.release()
     }
 
+    /** [f] is drift correction's nudge (around 1); the party's speed (1.5× for a podcast) goes on top. */
     private fun setSpeed(f: Float) {
-        if (f != speed) { speed = f; exo.playbackParameters = PlaybackParameters(f) }
+        speed = f
+        val target = f * state.rate.toFloat()
+        if (exo.playbackParameters.speed != target) exo.playbackParameters = PlaybackParameters(target)
     }
 
     private fun seekIfOff(targetMs: Long, toleranceMs: Long = 30) {
@@ -141,7 +144,13 @@ class SyncedPlayer(context: Context, private val party: Party) {
             val url = party.mediaUrl(hash) ?: return
             loadedHash = hash
             dropped = 0
-            exo.setMediaItem(MediaItem.fromUri(url))
+            // Its name, artist and art go with it, for the lock screen and the notification.
+            val item = party.playlist.value.items.firstOrNull { it.contentHash == hash }
+            val meta = androidx.media3.common.MediaMetadata.Builder()
+                .setTitle(item?.title).setArtist(item?.artist?.ifEmpty { null }).setAlbumTitle(item?.album?.ifEmpty { null })
+                .setArtworkUri(android.net.Uri.parse(url.replace("/media/", "/thumb/")))
+                .build()
+            exo.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(meta).build())
             exo.prepare()
             exo.seekTo(s.anchorPositionMs)
             errEma = null
@@ -153,6 +162,7 @@ class SyncedPlayer(context: Context, private val party: Party) {
         }
         maybeReady(s)
 
+        setSpeed(speed) // picks up a new party speed
         val now = party.meshNow() ?: run { if (exo.playWhenReady) exo.pause(); return }
         val expected = s.positionAt(now)
 

@@ -22,7 +22,8 @@ browser. There's no server, no cloud and no account; nothing leaves the group.
 playlist, watch in sync, chat beside the video and message people privately (end to end), on Android and in
 the browser. Parties can be open or moderated, and a joined phone can extend the party with its own hotspot
 for people out of the host's range. If the host leaves, another phone takes over and the video keeps playing.
-Between videos (or during them) there are eight party games, from trivia to drawing to movie bingo. Downloads come next.
+Music and podcasts play in sync too, with cover art, a shared speed and lock-screen controls. Between videos (or
+during them) there are eight party games, from trivia to drawing to movie bingo. Downloads come next.
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="24%" alt="Home">
@@ -111,6 +112,13 @@ Blamr and Wouldja Rathr have a spicy deck for adults as well as a clean one.
 **Moderation**: open mode where everyone drives, or moderated mode where people suggest videos and
 moderators run the playlist. Moderators can mute (60 s, 5 min or until lifted), remove and ban people, pin a
 message and turn on slow mode; the host can also make new joiners wait to be let in.
+
+**Music and podcasts**: add MP3, M4A, FLAC or WAV files (or a folder of them) from the Library, alongside videos.
+The stage shows the cover art, title and artist, with skip back 15 s and ahead 30 s, and a speed everyone shares
+(0.75× to 2×, back to 1× for the next item). The lock screen, notification shade, watch and car display show what's
+playing, and their buttons work for the party; a headset's play/pause button mutes just you, so taking out an earbud
+never pauses the room. Files that won't play everywhere (Ogg, Opus, WMA) can be converted to M4A. In the browser the
+same view, with lock-screen info where the browser supports it.
 
 **Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 

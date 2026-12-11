@@ -80,8 +80,12 @@ object LocalMedia {
         return try {
             val uri = Uri.parse(f.uri)
             if (uri.scheme == "file") mmr.setDataSource(uri.path) else mmr.setDataSource(app, uri)
-            val frame = mmr.getFrameAtTime(f.durationMs * 100, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-            val scaled = Bitmap.createScaledBitmap(frame, 320, (320f * frame.height / frame.width).toInt().coerceAtLeast(1), true)
+            // Music: the cover art in the file's tags, bigger, as it fills the stage. Videos: a frame from 10% in.
+            val audio = f.mime.startsWith("audio/")
+            val frame = if (audio) mmr.embeddedPicture?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return null
+                else mmr.getFrameAtTime(f.durationMs * 100, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+            val w = if (audio) minOf(512, frame.width) else 320
+            val scaled = Bitmap.createScaledBitmap(frame, w, (w.toFloat() * frame.height / frame.width).toInt().coerceAtLeast(1), true)
             val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             thumbs.put(hash, bytes)
             Source.bytes(bytes, "image/jpeg", CachePolicy.LONG)
@@ -117,6 +121,7 @@ object LocalMedia {
             }
         }
         var duration = 0L; var width = 0; var height = 0; var mime = cr.getType(uri) ?: ""
+        var artist = ""; var album = ""
         val mmr = MediaMetadataRetriever()
         try {
             if (uri.scheme == "file") mmr.setDataSource(uri.path) else mmr.setDataSource(context, uri)
@@ -125,7 +130,14 @@ object LocalMedia {
             height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             val rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             if (rot == 90 || rot == 270) { val t = width; width = height; height = t }
-            if (!mime.startsWith("video/")) mime = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: mime
+            if (!mime.startsWith("video/") && !mime.startsWith("audio/")) mime = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: mime
+            // Music and podcasts carry their own names: "Song" by "Artist" reads better than "01-track_final".
+            if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes") {
+                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }?.let { title = it }
+                artist = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST) ?: "").trim()
+                album = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: "").trim()
+            }
         } catch (e: Exception) {
             // Not something Android can read; the compatibility check will say so.
         } finally {
@@ -152,11 +164,13 @@ object LocalMedia {
             while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
             md.digest().toHex()
         }
-        if (mime.isEmpty() || mime == "application/octet-stream") mime = "video/mp4"
+        if (mime.isEmpty() || mime == "application/octet-stream") mime = if (video.isEmpty() && audio.isNotEmpty()) "audio/mp4" else "video/mp4"
+        // An M4A or MP4 with only sound is music, whatever the file says it is.
+        if (mime.startsWith("video/") && video.isEmpty() && audio.isNotEmpty()) mime = "audio/" + mime.substringAfter('/')
         val item = Item(
             itemId = UUID.randomUUID().toString(), contentHash = hash, title = title, durationMs = duration,
             sizeBytes = size, width = width, height = height, videoCodec = video, audioCodec = audio,
-            container = mime, contributor = Contributor("", ""),
+            container = mime, contributor = Contributor("", ""), artist = artist.take(200), album = album.take(200),
         )
         Probed(item, Compat.issues(item), uri)
     }

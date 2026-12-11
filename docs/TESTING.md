@@ -250,3 +250,25 @@ On devices
 - [ ] Crimes Against Productivity: hands of seven, pick-two cards, judging, office-safe and unfiltered decks.
 - [ ] Bingeo during a video: the video keeps its size; marks; five in a row ends it.
 - [ ] A game on a phone and a browser together; someone joining mid-game is dealt in.
+
+## v0.1.5: music and podcasts
+
+Automated
+- `SequencerTest.everyoneChangesSpeedTogether`: a speed change re-anchors where everyone is (no jump, no pause),
+  bad speeds are refused, and the next item starts at 1x. `CompatTest`: which sound files play everywhere, what counts
+  as audio, and that the new item fields are optional on the wire.
+- `tools/webtest/audio_test.py` (the demo host now has a song with cover art and a podcast without, from
+  `tools/make-demo-videos.sh`): the audio view, artist and album, cover art served, lock-screen metadata, controls
+  staying up, 1.5x reaching everyone and staying in step, skip ahead, 1x again for the next item, and back to a video.
+- Screenshots 26-music and 27-podcast-landscape.
+
+On devices
+- [ ] Add a folder of music and single files from the Library; titles and artists come from the tags; cover art in Up next.
+- [ ] A song plays in sync on two phones and a browser; the art, names and bars on the stage; controls stay up.
+- [ ] Speed: 1.5x from one phone changes everyone; voices aren't chipmunked; still in step after a minute; 1x for the next item.
+- [ ] Skip back 15 and ahead 30.
+- [ ] Screen off: it keeps playing; the lock screen shows the art and title; play/pause and next there act on the party.
+- [ ] A Bluetooth headset's play/pause mutes and unmutes just this phone; next/previous act on the party.
+- [ ] The notification's Leave (End party for the host) button still works on Android 13+ and older.
+- [ ] An Ogg or Opus file offers "Convert for everyone" and the M4A copy plays on an iPhone.
+- [ ] iPhone browser: the song plays after "Tap to listen"; lock-screen info.

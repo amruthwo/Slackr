@@ -22,8 +22,18 @@ object Compat {
     private const val H264 = "video/avc"
     private val okAudio = setOf("audio/mp4a-latm", "audio/aac", "audio/mpeg")
 
+    // Music and podcasts: MP3, AAC/M4A, FLAC and WAV play everywhere; Ogg, Opus, WMA and the like don't on iPhones.
+    private val okAudioContainers = setOf("audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/aac",
+        "audio/aacp", "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/vnd.wave")
+    private val okAudioOnly = okAudio + setOf("audio/flac", "audio/raw")
+
     fun issues(container: String, videoCodec: String, audioCodec: String, width: Int, height: Int): Set<Issue> = buildSet {
         val c = container.lowercase()
+        if (c.startsWith("audio/")) {
+            val okAud = audioCodec.isEmpty() || audioCodec.lowercase() in okAudioOnly
+            if (c !in okAudioContainers || !okAud) add(Issue.NOT_EVERYWHERE)
+            return@buildSet
+        }
         val okContainer = c.isEmpty() || c in okContainers
         val okVideo = videoCodec.isEmpty() || videoCodec.lowercase() == H264
         val okAud = audioCodec.isEmpty() || audioCodec.lowercase() in okAudio

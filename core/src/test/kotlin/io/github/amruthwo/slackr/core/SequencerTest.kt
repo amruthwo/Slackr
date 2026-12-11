@@ -90,6 +90,24 @@ class SequencerTest {
         assertEquals(epochs.size, epochs.toSet().size)
     }
 
+    @Test fun everyoneChangesSpeedTogether() {
+        seq.join("alice")
+        add("a", durationMs = 600_000); add("b")
+        seq.command("alice", Cmd(CmdAction.PLAY)); seq.ready("alice", "a")
+        advance(1_500 + 10_000)
+        assertTrue(seq.command("alice", Cmd(CmdAction.SET_RATE, rate = 1.5)))
+        assertEquals(1.5, seq.state.rate)
+        assertTrue(seq.state.playing)
+        assertEquals(10_000, seq.state.positionAt(nowNs)) // no jump and no pause
+        advance(10_000)
+        assertEquals(25_000, seq.state.positionAt(nowNs))
+        assertFalse(seq.command("alice", Cmd(CmdAction.SET_RATE, rate = 1.5))) // already
+        assertFalse(seq.command("alice", Cmd(CmdAction.SET_RATE, rate = 10.0)))
+        assertFalse(seq.command("alice", Cmd(CmdAction.SET_RATE)))
+        seq.command("alice", Cmd(CmdAction.NEXT))
+        assertEquals(1.0, seq.state.rate) // each item starts at normal speed
+    }
+
     @Test fun movesOnAtTheEndAndStopsAfterTheLast() {
         seq.join("alice")
         add("a", durationMs = 5_000); add("b", durationMs = 5_000)

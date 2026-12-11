@@ -39,7 +39,7 @@ import kotlin.coroutines.resume
 object Converter {
     enum class Status { WAITING, CONVERTING, ADDING, FAILED }
 
-    data class Job(val id: String, val title: String, val source: Uri, val small: Boolean,
+    data class Job(val id: String, val title: String, val source: Uri, val small: Boolean, val audio: Boolean = false,
                    val status: Status = Status.WAITING, val progress: Int = 0, val error: String? = null)
 
     private val _jobs = MutableStateFlow<List<Job>>(emptyList())
@@ -48,9 +48,9 @@ object Converter {
     private var runner: kotlinx.coroutines.Job? = null
     @Volatile private var current: Transformer? = null
 
-    fun enqueue(context: Context, title: String, source: Uri, small: Boolean, onDone: (File) -> Unit) {
+    fun enqueue(context: Context, title: String, source: Uri, small: Boolean, audio: Boolean = false, onDone: (File) -> Unit) {
         val app = context.applicationContext
-        val job = Job("${System.nanoTime()}", title, source, small)
+        val job = Job("${System.nanoTime()}", title, source, small, audio)
         _jobs.update { it + job }
         pending[job.id] = onDone
         if (runner?.isActive != true) runner = scope.launch { runQueue(app) }
@@ -74,7 +74,7 @@ object Converter {
             val job = _jobs.value.firstOrNull { it.status == Status.WAITING } ?: return
             set(job.id) { it.copy(status = Status.CONVERTING, progress = 0) }
             val dir = File(context.filesDir, "converted").apply { mkdirs() }
-            val out = File(dir, "${job.title.take(40).replace(Regex("[^A-Za-z0-9 _-]"), "_")}-${job.id}.mp4")
+            val out = File(dir, "${job.title.take(40).replace(Regex("[^A-Za-z0-9 _-]"), "_")}-${job.id}.${if (job.audio) "m4a" else "mp4"}")
             val error = convert(context, job, out)
             if (_jobs.value.none { it.id == job.id }) { out.delete(); continue } // cancelled
             if (error != null) {
@@ -96,7 +96,9 @@ object Converter {
             .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
             .build()
         // Presentation only ever shrinks here: the short side becomes [height] if it was bigger.
-        val edited = EditedMediaItem.Builder(MediaItem.fromUri(job.source))
+        // Music and podcasts: just the sound, as AAC in an M4A (cover art, if any, isn't kept).
+        val edited = if (job.audio) EditedMediaItem.Builder(MediaItem.fromUri(job.source)).setRemoveVideo(true).build()
+        else EditedMediaItem.Builder(MediaItem.fromUri(job.source))
             .setEffects(Effects(emptyList(), listOf(Presentation.createForShortSide(height))))
             .build()
         return suspendCancellableCoroutine { cont ->

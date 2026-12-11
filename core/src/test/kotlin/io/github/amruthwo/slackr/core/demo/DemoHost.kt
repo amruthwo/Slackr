@@ -28,6 +28,10 @@ import java.util.UUID
  * client in a browser (and for screenshots). Run with `./gradlew :core:demoHost` (see tools/webtest).
  * Arguments: <media dir> <web dir>... ; prints the join link and everyone's sync numbers.
  */
+private fun mimeOf(f: File) = when (f.extension) {
+    "mkv" -> "video/x-matroska"; "m4a" -> "audio/mp4"; "mp3" -> "audio/mpeg"; else -> "video/mp4"
+}
+
 fun main(args: Array<String>) {
     val mediaDir = File(args.getOrElse(0) { "build/demo-media" })
     val webDirs = args.drop(1).map(::File)
@@ -36,7 +40,7 @@ fun main(args: Array<String>) {
     val platform = object : Platform {
         override fun nowNs() = System.nanoTime()
         override fun localMedia(contentHash: String) = files[contentHash]?.let { f ->
-            val mime = if (f.name.endsWith(".mkv")) "video/x-matroska" else "video/mp4"
+            val mime = mimeOf(f)
             Source(f.length(), mime, CachePolicy.REVALIDATE, avgBytesPerSec = 400_000) { off -> FileInputStream(f).also { it.channel.position(off) } }
         }
         override fun thumbnail(contentHash: String) = thumbs[contentHash]?.let { Source.bytes(it, "image/jpeg", CachePolicy.LONG) }
@@ -58,24 +62,30 @@ fun main(args: Array<String>) {
 
     // Pretend two other phones are here with their own videos (the demo host serves them all).
     val contributors = listOf(Contributor(me.nodeId, me.name), Contributor("demo-mint-okapi", "Mint Okapi"))
-    for ((i, f) in mediaDir.listFiles()!!.filter { it.extension in setOf("mp4", "mkv") }.sortedBy { it.name }.withIndex()) {
+    for ((i, f) in mediaDir.listFiles()!!.filter { it.extension in setOf("mp4", "mkv", "m4a", "mp3") }.sortedBy { it.name }.withIndex()) {
         val hash = f.inputStream().use { inp -> java.security.MessageDigest.getInstance("SHA-256").let { md ->
             val buf = ByteArray(1 shl 20); while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }; md.digest().toHex() } }
         files[hash] = f
-        val probe = ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height",
+        val probe = ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags=title,artist,album:stream=codec_type,codec_name,width,height",
             "-of", "default=nw=1", f.path).redirectErrorStream(true).start().inputStream.bufferedReader().readText()
         fun field(name: String) = Regex("^$name=(.*)$", RegexOption.MULTILINE).findAll(probe).map { it.groupValues[1] }.toList()
-        val codecs = field("codec_name")
-        val video = mapOf("h264" to "video/avc", "vp9" to "video/x-vnd.on2.vp9")[codecs.getOrNull(0)] ?: codecs.getOrNull(0).orEmpty()
-        val audio = mapOf("aac" to "audio/mp4a-latm", "opus" to "audio/opus")[codecs.getOrNull(1)] ?: codecs.getOrNull(1).orEmpty()
+        // Streams by type: a song's cover art shows up as a "video" stream, but it's music.
+        val streams = Regex("codec_name=(\\S*)\\s+codec_type=(\\S*)").findAll(probe).map { it.groupValues[2] to it.groupValues[1] }.toList()
+        val isAudio = f.extension in setOf("m4a", "mp3")
+        val videoName = if (isAudio) null else streams.firstOrNull { it.first == "video" }?.second
+        val audioName = streams.firstOrNull { it.first == "audio" }?.second
+        val video = mapOf("h264" to "video/avc", "vp9" to "video/x-vnd.on2.vp9")[videoName] ?: videoName.orEmpty()
+        val audio = mapOf("aac" to "audio/mp4a-latm", "opus" to "audio/opus", "mp3" to "audio/mpeg")[audioName] ?: audioName.orEmpty()
         val thumb = File.createTempFile("thumb", ".jpg")
-        ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-ss", "3", "-i", f.path, "-frames:v", "1", "-vf", "scale=320:-1", thumb.path).start().waitFor()
-        thumbs[hash] = thumb.readBytes()
+        if (isAudio) ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-i", f.path, "-an", "-frames:v", "1", "-vf", "scale=512:-1", thumb.path).start().waitFor()
+        else ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-ss", "3", "-i", f.path, "-frames:v", "1", "-vf", "scale=320:-1", thumb.path).start().waitFor()
+        if (thumb.length() > 0) thumbs[hash] = thumb.readBytes()
+        fun tag(name: String) = field("TAG:$name").firstOrNull().orEmpty()
         val c = contributors[i % contributors.size]
-        host.command(Cmd(CmdAction.ADD, item = Item(UUID.randomUUID().toString(), hash, f.nameWithoutExtension,
+        host.command(Cmd(CmdAction.ADD, item = Item(UUID.randomUUID().toString(), hash, tag("title").ifEmpty { f.nameWithoutExtension },
             ((field("duration").firstOrNull()?.toDoubleOrNull() ?: 0.0) * 1000).toLong(), f.length(),
-            field("width").firstOrNull()?.toIntOrNull() ?: 0, field("height").firstOrNull()?.toIntOrNull() ?: 0,
-            video, audio, if (f.extension == "mkv") "video/x-matroska" else "video/mp4", c)))
+            if (isAudio) 0 else field("width").firstOrNull()?.toIntOrNull() ?: 0, if (isAudio) 0 else field("height").firstOrNull()?.toIntOrNull() ?: 0,
+            video, audio, mimeOf(f), c, artist = tag("artist"), album = tag("album"))))
     }
     val invite = Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "127.0.0.1")
     println("JOIN ${invite.webUrl()}")

@@ -126,7 +126,7 @@ data class PlaybackState(
 data class Ready(val itemId: String, val bufferedMs: Long = 0) : Msg
 
 @Serializable
-enum class CmdAction { ADD, REMOVE, MOVE, PLAY_NOW, NEXT, PREVIOUS, SEEK, PLAY, PAUSE, SET_LOOP, SHUFFLE_REST, CLEAR, BOOKMARK, UNBOOKMARK }
+enum class CmdAction { ADD, REMOVE, MOVE, PLAY_NOW, NEXT, PREVIOUS, SEEK, PLAY, PAUSE, SET_LOOP, SHUFFLE_REST, CLEAR, BOOKMARK, UNBOOKMARK, SET_RATE }
 
 /** A playback or playlist command, sent to the sequencer, which checks and applies it. */
 @Serializable @SerialName("cmd")
@@ -141,6 +141,8 @@ data class Cmd(
     /** For [CmdAction.BOOKMARK] (its label) and [CmdAction.UNBOOKMARK] (its id). */
     val label: String? = null,
     val bookmarkId: String? = null,
+    /** For [CmdAction.SET_RATE]: everyone's playback speed, 0.5 to 3. */
+    val rate: Double? = null,
 ) : Msg
 
 /** The community playlist. */
@@ -182,7 +184,13 @@ data class Item(
     val addedAt: Long = 0,
     /** Node ids that have the whole file. */
     val sources: List<String> = emptyList(),
-)
+    /** For music and podcasts, from the file's tags. */
+    val artist: String = "",
+    val album: String = "",
+) {
+    /** Music or a podcast: sound and no picture. */
+    val isAudio: Boolean get() = container.startsWith("audio/") || (videoCodec.isEmpty() && width == 0 && audioCodec.isNotEmpty())
+}
 
 @Serializable
 data class Contributor(val nodeId: String, val name: String)

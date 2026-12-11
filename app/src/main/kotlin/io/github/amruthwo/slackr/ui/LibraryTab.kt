@@ -89,7 +89,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
             scanning = 0
             val n = runCatching { Library.addFolder(context, tree) { c -> scanning = c } }.getOrNull()
             scanning = null
-            note = when (n) { null -> "Couldn't read that folder."; 0 -> "No new videos there."; 1 -> "Added 1 video."; else -> "Added $n videos." }
+            note = when (n) { null -> "Couldn't read that folder."; 0 -> "Nothing new there."; 1 -> "Added 1 file."; else -> "Added $n files." }
         }
     }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -99,7 +99,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
         adder.take(videos.map { Uri.parse(it.uri) })
         added += videos.map { it.uri }
         val verb = if (suggest) "Suggesting" else "Adding"
-        note = if (videos.size == 1) "$verb ${videos[0].title}…" else "$verb ${videos.size} videos…"
+        note = if (videos.size == 1) "$verb ${videos[0].title}…" else "$verb ${videos.size} files…"
     }
 
     BackHandler(enabled = path.isNotEmpty() && query.isBlank()) { path = Folders.parent(path) }
@@ -115,27 +115,27 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
                 Button(onClick = { pickFolder.launch(null) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
                     Icon(Glyphs.Folder, null); Spacer(Modifier.width(6.dp)); FitText("Add a folder")
                 }
-                OutlinedButton(onClick = { pickFiles.launch(arrayOf("video/*")) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); FitText("Add videos")
+                OutlinedButton(onClick = { pickFiles.launch(arrayOf("video/*", "audio/*")) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); FitText("Add files")
                 }
                 if (lib.roots.isNotEmpty()) IconButton(onClick = {
                     scope.launch {
                         scanning = 0
                         val n = Library.refresh(context) { c -> scanning = c }
                         scanning = null
-                        note = if (n == 0) "Up to date." else "Found $n new video${if (n == 1) "" else "s"}."
+                        note = if (n == 0) "Up to date." else "Found $n new file${if (n == 1) "" else "s"}."
                     }
-                }, enabled = scanning == null) { Icon(Icons.Rounded.Refresh, "Look for new videos") }
+                }, enabled = scanning == null) { Icon(Icons.Rounded.Refresh, "Look for new files") }
             }
         }
         if (lib.videos.isNotEmpty()) item {
             OutlinedTextField(
-                query, { query = it }, singleLine = true, placeholder = { Text("Search your videos") },
+                query, { query = it }, singleLine = true, placeholder = { Text("Search your library") },
                 leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        scanning?.let { n -> item { Text(if (n == 0) "Looking for videos…" else "Found $n so far…", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        scanning?.let { n -> item { Text(if (n == 0) "Looking for videos and music…" else "Found $n so far…", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         note?.let { n -> item { Text(n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
         if (!searching && path.isNotEmpty()) item {
@@ -149,7 +149,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false) {
         }
 
         if (lib.videos.isEmpty() && scanning == null) item {
-            Text("Add a folder of videos (its subfolders stay as folders) or single videos. They stay here for every party, " +
+            Text("Add a folder of videos or music (its subfolders stay as folders) or single files. They stay here for every party, " +
                 "and nothing is shared until you add one to Up next.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }

@@ -26,6 +26,8 @@ import java.io.File
  */
 object Library {
     private val videoExtensions = setOf("mp4", "m4v", "mkv", "webm", "mov", "3gp", "ts", "avi", "mpg", "mpeg")
+    /** Music and podcasts. */
+    private val audioExtensions = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "oga", "opus", "wma")
     private lateinit var file: File
     private val _state = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = _state
@@ -136,7 +138,8 @@ object Library {
             for (e in entries) {
                 if (e.name.startsWith(".")) continue
                 if (e.mime == DocumentsContract.Document.MIME_TYPE_DIR) walk(e.id, "$path/${e.name.replace('/', '-')}")
-                else if (e.mime.startsWith("video/") || e.name.substringAfterLast('.', "").lowercase() in videoExtensions) {
+                else if (e.mime.startsWith("video/") || e.mime.startsWith("audio/") ||
+                    e.name.substringAfterLast('.', "").lowercase().let { it in videoExtensions || it in audioExtensions }) {
                     out += LibVideo(DocumentsContract.buildDocumentUriUsingTree(tree, e.id).toString(), e.name.substringBeforeLast('.'), path, e.size)
                     onProgress(out.size)
                 }
@@ -156,7 +159,11 @@ object Library {
             mmr.setDataSource(context, Uri.parse(uri))
             val dur = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val at = minOf(dur / 10, 60_000L) * 1000
-            val frame = mmr.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180) ?: return null
+            // Music: its cover art, if it has one.
+            val frame = if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes")
+                mmr.embeddedPicture?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    ?.let { Bitmap.createScaledBitmap(it, 180, (180f * it.height / it.width).toInt().coerceAtLeast(1), true) } ?: return null
+                else mmr.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180) ?: return null
             thumbs.put(uri, frame)
             frame
         } catch (e: Exception) {

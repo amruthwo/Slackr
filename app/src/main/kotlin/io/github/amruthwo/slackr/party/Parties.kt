@@ -340,10 +340,10 @@ object Parties {
     /** Converts a video for everyone, then adds the copy. */
     fun convertAndAdd(context: Context, p: LocalMedia.Probed, small: Boolean) {
         val app = context.applicationContext
-        Converter.enqueue(app, p.item.title, p.uri, small) { file ->
+        Converter.enqueue(app, p.item.title, p.uri, small, audio = p.item.isAudio) { file ->
             scope.launch {
                 runCatching { LocalMedia.probe(app, Uri.fromFile(file)) }.onSuccess { converted ->
-                    add(converted.copy(item = converted.item.copy(title = p.item.title)))
+                    add(converted.copy(item = converted.item.copy(title = p.item.title, artist = p.item.artist, album = p.item.album)))
                 }
             }
         }

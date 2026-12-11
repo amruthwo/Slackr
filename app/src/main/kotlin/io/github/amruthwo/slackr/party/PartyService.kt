@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package io.github.amruthwo.slackr.party
 
 import android.app.Notification
@@ -23,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -53,12 +56,13 @@ class PartyService : Service() {
         scope.launch {
             @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
             Parties.party.flatMapLatest { p ->
-                if (p == null) flowOf("Joining…")
-                else combine(p.mesh, p.roster, p.status) { m, r, s ->
+                MediaControls.follow(this@PartyService) { Parties.leave(this@PartyService) }
+                if (p == null) flowOf("Joining…" to false)
+                else combine(p.mesh, p.roster, p.status, p.state.map { it.itemId != null }.distinctUntilChanged()) { m, r, s, playing ->
                     val who = "${r.size} ${if (r.size == 1) "person" else "people"}"
-                    "${m?.name ?: "Watch party"} · ${if (s.name == "CONNECTED") who else s.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                    "${m?.name ?: "Watch party"} · ${if (s.name == "CONNECTED") who else s.name.lowercase().replaceFirstChar { it.uppercase() }}" to playing
                 }
-            }.collectLatest { nm.notify(ID, build(it)) }
+            }.collectLatest { (text, playing) -> nm.notify(ID, build(text, playing)) }
         }
     }
 
@@ -67,7 +71,8 @@ class PartyService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun build(text: String): Notification {
+    /** While something's on, it's a media notification: what's playing, with controls (and on the lock screen). */
+    private fun build(text: String, playing: Boolean = false): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val leave = PendingIntent.getService(this, 1, Intent(this, PartyService::class.java).setAction(ACTION_LEAVE), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
@@ -77,11 +82,19 @@ class PartyService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .addAction(0, if (Parties.party.value?.isHost == true) "End party" else "Leave", leave)
+            .apply {
+                val session = MediaControls.session
+                if (playing && session != null) {
+                    setSubText(text)
+                    setStyle(androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(session))
+                }
+            }
             .build()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        MediaControls.release()
         wifiLock?.takeIf { it.isHeld }?.release()
         wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
