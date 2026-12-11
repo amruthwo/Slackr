@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -314,7 +315,8 @@ class SiteLoginActivity : ComponentActivity() {
         val site = runCatching { Site.valueOf(intent.getStringExtra(EXTRA_SITE)!!) }.getOrDefault(Site.Reddit)
         CookieManager.getInstance().setAcceptCookie(true)
         setContent {
-            SlackrTheme(Prefs.themeMode.value) {
+            val mode by Prefs.themeMode.collectAsState()
+            SlackrTheme(mode) {
                 var progress by remember { mutableFloatStateOf(0f) }
                 var webView by remember { mutableStateOf<WebView?>(null) }
                 fun done() { SiteCookies.export(this); setResult(RESULT_OK); finish() }

@@ -35,6 +35,10 @@ internal class NodeHttp(
         "json" to "application/json", "webp" to "image/webp", "ttf" to "font/ttf",
     )
 
+    private companion object {
+        val WEB_ADD_PATHS = setOf("/add-file", "/add-link", "/adds", "/add-cancel")
+    }
+
     private fun withToken(url: String) = "$url?a=$mediaToken"
 
     /** A picture sent from behind a bridge: passed up, and the host's answer passed back. */
@@ -49,11 +53,39 @@ internal class NodeHttp(
         else HttpResponse.Body(Source.bytes(c.inputStream.use { it.readBytes() }, "application/json"))
     }.getOrElse { HttpResponse.Status(502, "Bad Gateway") }
 
+    private fun json(text: String) = HttpResponse.Body(Source.bytes(text.toByteArray(), "application/json"))
+
+    /** A browser on this phone adding a file or a link (see [WebAdds]). */
+    private fun webAdd(req: HttpRequest): HttpResponse {
+        val adds = platform.webAdds ?: return HttpResponse.Status(501, "Not here")
+        val by = req.query["by"]?.takeIf { it.isNotBlank() } ?: return HttpResponse.Status(400, "Bad Request")
+        return runCatching {
+            when (req.path) {
+                "/adds" -> json(Wire.json.encodeToString(WebAddsInfo.serializer(), WebAddsInfo(adds.links, adds.jobs(by))))
+                "/add-cancel" -> { adds.cancel(by, req.query["id"].orEmpty()); json("{}") }
+                "/add-file" -> {
+                    val input = req.stream ?: return HttpResponse.Status(400, "Bad Request")
+                    val name = req.query["name"]?.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_")?.take(150)?.ifBlank { null } ?: "Upload"
+                    val mime = req.query["type"]?.takeIf { it.startsWith("video/") || it.startsWith("audio/") } ?: "video/mp4"
+                    json(Wire.json.encodeToString(WebJob.serializer(), adds.upload(by, name, mime, req.length, input)))
+                }
+                else -> { // "/add-link"
+                    if (!adds.links) return HttpResponse.Status(501, "This phone can't download links")
+                    val r = Wire.json.decodeFromString(LinkRequest.serializer(), (req.body ?: ByteArray(0)).toString(Charsets.UTF_8))
+                    if (!r.url.startsWith("http://") && !r.url.startsWith("https://")) return HttpResponse.Status(400, "Not a link")
+                    json(Wire.json.encodeToString(WebJob.serializer(), adds.link(by, r.url.take(2000), r.quality)))
+                }
+            }
+        }.getOrElse { e -> platform.log("web add: $e"); HttpResponse.Status(500, (e.message ?: "Failed").lines().first().take(200)) }
+    }
+
     fun resolve(req: HttpRequest): HttpResponse {
         val path = req.path
         val notFound = HttpResponse.Status(404, "Not Found")
-        val needsToken = path.startsWith("/media/") || path.startsWith("/thumb/") || path.startsWith("/img/") || path == "/upload"
+        val needsToken = path.startsWith("/media/") || path.startsWith("/thumb/") || path.startsWith("/img/") || path == "/upload" ||
+            path == "/add-file" || path == "/add-link" || path == "/adds" || path == "/add-cancel"
         if (needsToken && req.query["a"] != mediaToken) return HttpResponse.Status(403, "Forbidden")
+        if (serveWeb && path in WEB_ADD_PATHS) return webAdd(req)
         if (req.method == "POST" && path == "/upload" && images == null && parent != null) {
             val base = parent.invoke() ?: return HttpResponse.Status(503, "Not connected")
             return relayUpload(base, req.body ?: ByteArray(0))

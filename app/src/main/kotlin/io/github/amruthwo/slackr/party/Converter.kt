@@ -48,12 +48,14 @@ object Converter {
     private var runner: kotlinx.coroutines.Job? = null
     @Volatile private var current: Transformer? = null
 
-    fun enqueue(context: Context, title: String, source: Uri, small: Boolean, audio: Boolean = false, onDone: (File) -> Unit) {
+    /** Queues a conversion; returns its id. */
+    fun enqueue(context: Context, title: String, source: Uri, small: Boolean, audio: Boolean = false, onDone: (File) -> Unit): String {
         val app = context.applicationContext
         val job = Job("${System.nanoTime()}", title, source, small, audio)
         _jobs.update { it + job }
         pending[job.id] = onDone
         if (runner?.isActive != true) runner = scope.launch { runQueue(app) }
+        return job.id
     }
 
     private val pending = mutableMapOf<String, (File) -> Unit>()

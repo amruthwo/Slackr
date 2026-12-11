@@ -36,6 +36,7 @@ class AndroidPlatform(context: Context) : Platform {
 
     override val build: PeerBuild = Updater.thisBuild(app)
     override val fullFlavor = BuildConfig.FLAVOR == "full"
+    override val webAdds by lazy { io.github.amruthwo.slackr.share.BrowserAdds(app) }
     override fun log(text: String) { Log.i("Party", text) }
     override val relayCache get() = cache(app)
 

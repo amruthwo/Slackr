@@ -20,6 +20,6 @@ object YtDlp {
 }
 
 object DownloadWorker {
-    fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean): Unit =
+    fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean, forNodeId: String? = null): java.util.UUID =
         throw UnsupportedOperationException("Link downloads are in the full version of Slackr, from GitHub.")
 }

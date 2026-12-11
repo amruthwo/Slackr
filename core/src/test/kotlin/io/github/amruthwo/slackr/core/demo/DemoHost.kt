@@ -17,6 +17,9 @@ import io.github.amruthwo.slackr.core.Invite
 import io.github.amruthwo.slackr.core.party.NodePorts
 import io.github.amruthwo.slackr.core.party.PartyHost
 import io.github.amruthwo.slackr.core.party.Platform
+import io.github.amruthwo.slackr.core.party.WebAdds
+import io.github.amruthwo.slackr.core.party.WebJob
+import java.io.InputStream
 import io.github.amruthwo.slackr.core.sha256
 import io.github.amruthwo.slackr.core.toHex
 import java.io.File
@@ -30,6 +33,59 @@ import java.util.UUID
  */
 private fun mimeOf(f: File) = when (f.extension) {
     "mkv" -> "video/x-matroska"; "m4a" -> "audio/mp4"; "mp3" -> "audio/mpeg"; else -> "video/mp4"
+}
+
+private lateinit var hostAdds: DemoAdds
+
+/**
+ * Stands in for a phone taking files and links from browsers (BrowserAdds on Android): uploads are kept in a temp
+ * folder; a "download" copies the first demo video over 3 s (a link with "fail" in it fails, as a private video would).
+ */
+private class DemoAdds(
+    private val party: io.github.amruthwo.slackr.core.party.Party,
+    private val files: MutableMap<String, File>,
+    private val mediaDir: File,
+    private val itemFor: (File) -> Item,
+) : WebAdds {
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Pair<String, WebJob>>()
+    private val dir = kotlin.io.path.createTempDirectory("demo-adds").toFile().apply { deleteOnExit() }
+    override val links = true
+
+    private fun add(by: String, f: File, title: String) {
+        val item = itemFor(f).let { it.copy(title = title.ifBlank { it.title }) }
+        files[item.contentHash] = f
+        party.contribute(item, forNodeId = by)
+    }
+
+    override fun upload(by: String, name: String, mime: String, length: Long, input: InputStream): WebJob {
+        val f = File(dir, "${UUID.randomUUID()}-${name}")
+        val n = f.outputStream().use { out -> input.copyTo(out) }
+        check(n == length) { "The upload stopped part way" }
+        add(by, f, name.substringBeforeLast('.'))
+        return WebJob("add-${UUID.randomUUID()}", name.substringBeforeLast('.'), "add", state = "done").also { jobs[it.id] = by to it }
+    }
+
+    override fun link(by: String, url: String, quality: String): WebJob {
+        val id = "dl-${UUID.randomUUID()}"
+        val title = "Downloaded from " + (runCatching { java.net.URI(url).host }.getOrNull() ?: "a link")
+        jobs[id] = by to WebJob(id, url, "download")
+        kotlin.concurrent.thread(isDaemon = true) {
+            for (p in 0..100 step 10) { Thread.sleep(300); if (jobs[id]?.second?.state != "running") return@thread; jobs[id] = by to WebJob(id, title, "download", p.toFloat()) }
+            if ("fail" in url) { jobs[id] = by to WebJob(id, title, "download", state = "failed", error = "This video is private."); return@thread }
+            val src = mediaDir.listFiles()!!.filter { it.extension == "mp4" }.minBy { it.name }
+            val f = File(dir, "$id.mp4").also { src.copyTo(it) }
+            // As on the phone: the download's row gives way to the added one.
+            jobs.remove(id)
+            jobs["add-$id"] = by to WebJob("add-$id", title, "add", state = "done")
+            add(by, f, title)
+        }
+        return jobs[id]!!.second
+    }
+
+    override fun jobs(by: String) = jobs.values.filter { it.first == by }.map { it.second }.sortedBy { it.id }
+    override fun cancel(by: String, id: String) {
+        jobs[id]?.takeIf { it.first == by && it.second.state == "running" }?.let { jobs[id] = by to it.second.copy(state = "failed", error = "Cancelled") }
+    }
 }
 
 fun main(args: Array<String>) {
@@ -53,6 +109,7 @@ fun main(args: Array<String>) {
         }
         override val build = PeerBuild("demo", "0.2.0", 2, "full")
         override fun log(text: String) = println("[log] $text")
+        override val webAdds: WebAdds get() = hostAdds
     }
 
     val me = Profile(NodeKeys.generate().nodeId, "Spicy Walrus", "🦭", ProfileColor.GREEN)
@@ -60,9 +117,8 @@ fun main(args: Array<String>) {
     val host = PartyHost(platform, me, mesh, NodePorts(), announce = false, watching = false)
     host.start()
 
-    // Pretend two other phones are here with their own videos (the demo host serves them all).
-    val contributors = listOf(Contributor(me.nodeId, me.name), Contributor("demo-mint-okapi", "Mint Okapi"))
-    for ((i, f) in mediaDir.listFiles()!!.filter { it.extension in setOf("mp4", "mkv", "m4a", "mp3") }.sortedBy { it.name }.withIndex()) {
+    /** Hashes, probes and thumbnails [f], ready to add. */
+    fun itemFor(f: File, c: Contributor): Item {
         val hash = f.inputStream().use { inp -> java.security.MessageDigest.getInstance("SHA-256").let { md ->
             val buf = ByteArray(1 shl 20); while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }; md.digest().toHex() } }
         files[hash] = f
@@ -81,23 +137,35 @@ fun main(args: Array<String>) {
         else ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-ss", "3", "-i", f.path, "-frames:v", "1", "-vf", "scale=320:-1", thumb.path).start().waitFor()
         if (thumb.length() > 0) thumbs[hash] = thumb.readBytes()
         fun tag(name: String) = field("TAG:$name").firstOrNull().orEmpty()
-        val c = contributors[i % contributors.size]
-        host.command(Cmd(CmdAction.ADD, item = Item(UUID.randomUUID().toString(), hash, tag("title").ifEmpty { f.nameWithoutExtension },
+        return Item(UUID.randomUUID().toString(), hash, tag("title").ifEmpty { f.nameWithoutExtension },
             ((field("duration").firstOrNull()?.toDoubleOrNull() ?: 0.0) * 1000).toLong(), f.length(),
             if (isAudio) 0 else field("width").firstOrNull()?.toIntOrNull() ?: 0, if (isAudio) 0 else field("height").firstOrNull()?.toIntOrNull() ?: 0,
-            video, audio, mimeOf(f), c, artist = tag("artist"), album = tag("album"))))
+            video, audio, mimeOf(f), c, artist = tag("artist"), album = tag("album"))
     }
+
+    hostAdds = DemoAdds(host, files, mediaDir) { f -> itemFor(f, Contributor(me.nodeId, me.name)) }
+    // Pretend two other phones are here with their own videos (the demo host serves them all).
+    val contributors = listOf(Contributor(me.nodeId, me.name), Contributor("demo-mint-okapi", "Mint Okapi"))
+    for ((i, f) in mediaDir.listFiles()!!.filter { it.extension in setOf("mp4", "mkv", "m4a", "mp3") }.sortedBy { it.name }.withIndex())
+        host.command(Cmd(CmdAction.ADD, item = itemFor(f, contributors[i % contributors.size])))
     val invite = Invite(mesh.meshId, mesh.meshKey, mesh.name, host = "127.0.0.1")
     println("JOIN ${invite.webUrl()}")
     // And a bridge (a joined phone others join through), whose clock is 2.5 s off, on ports 47651/47652.
+    // (It serves only what browsers on it uploaded.)
+    val bridgeFiles = java.util.concurrent.ConcurrentHashMap<String, File>()
+    lateinit var bridgeAdds: DemoAdds
     val bridgePlatform = object : Platform by platform {
         override fun nowNs() = System.nanoTime() + 2_500_000_000L
-        override fun localMedia(contentHash: String): Source? = null
-        override fun thumbnail(contentHash: String): Source? = null
+        override fun localMedia(contentHash: String): Source? = bridgeFiles[contentHash]?.let { f ->
+            Source(f.length(), mimeOf(f), CachePolicy.REVALIDATE) { off -> FileInputStream(f).also { it.channel.position(off) } }
+        }
+        override fun thumbnail(contentHash: String): Source? = thumbs[contentHash]?.takeIf { bridgeFiles.containsKey(contentHash) }?.let { Source.bytes(it, "image/jpeg", CachePolicy.LONG) }
+        override val webAdds: WebAdds get() = bridgeAdds
     }
     val bridge = io.github.amruthwo.slackr.core.party.PartyClient(bridgePlatform,
         Profile(NodeKeys.generate().nodeId, "Mint Okapi", "🦦", ProfileColor.BLUE), "127.0.0.1",
         myPorts = NodePorts(47651, 47652), meshId = mesh.meshId, meshKey = mesh.meshKey, bridge = true)
+    bridgeAdds = DemoAdds(bridge, bridgeFiles, mediaDir) { f -> itemFor(f, Contributor("", "")) }
     bridge.start()
     println("BRIDGE http://127.0.0.1:47652/#m=${java.net.URLEncoder.encode(mesh.meshId, "UTF-8")}&k=${java.net.URLEncoder.encode(mesh.meshKey, "UTF-8").replace("+", "%20")}")
     println("names: ${Names.random().name}")

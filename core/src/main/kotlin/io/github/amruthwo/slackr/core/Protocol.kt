@@ -149,6 +149,11 @@ data class Cmd(
     val bookmarkId: String? = null,
     /** For [CmdAction.SET_RATE]: everyone's playback speed, 0.5 to 3. */
     val rate: Double? = null,
+    /**
+     * For [CmdAction.ADD]: a phone adding a file for a browser that joined through it (an upload, or a link it
+     * downloaded for them). The phone serves it; it's theirs, and the party's rules are theirs (SPEC §7).
+     */
+    val forNodeId: String? = null,
 ) : Msg
 
 /** The community playlist. */

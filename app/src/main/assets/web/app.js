@@ -37,6 +37,9 @@ const ICON = {
   music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   skipBack: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
   skipAhead: 'M18 13c0 3.31-2.69 6-6 6s-6-2.69-6-6 2.69-6 6-6v4l5-5-5-5v4c-4.42 0-8 3.58-8 8s3.58 8 8 8 8-3.58 8-8h-2z',
+  upload: 'M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z',
+  download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
   playNow: 'M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
@@ -233,7 +236,7 @@ function connect() {
     let m; try { m = JSON.parse(text); } catch (e) { return; }
     switch (m.t) {
       case 'pong': clock.add(m.clientSendNs, m.serverRecvNs, m.serverSendNs, t3); break;
-      case 'welcome': link = 'connected'; refusal = null; mesh = m.mesh; reportStats(); render(); break;
+      case 'welcome': link = 'connected'; refusal = null; mesh = m.mesh; reportStats(); render(); addsPoll(); break;
       case 'refuse': link = 'refused'; refusal = m.reason; render(); break;
       // This copy of the party is joining up with another copy on the same network: go to that host's page,
       // carrying the invite (and who we are) in the address, as a home-screen app would.
@@ -255,7 +258,7 @@ function connect() {
       // A new host (after a takeover) counts versions from the start again, under a higher term.
       case 'playlist': if ((m.term || 0) > (playlist.term || 0) || ((m.term || 0) === (playlist.term || 0) && m.version > playlist.version)) { playlist = m; renderUpNext(); render(); } break;
       case 'dm': receiveDm(m); break;
-      case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); Games.render(); } break;
+      case 'mod': if (m.version >= modState.version || m.owner !== modState.owner) { modState = m; applyPerms(); renderChat(); renderPeople(); renderUpNext(); renderAdds(); Games.render(); } break;
       case 'held': link = 'held'; render(); break;
       case 'game': Games.onState(m); break;
       case 'play': Play.onState(m); break;
@@ -611,7 +614,7 @@ function renderIdle(idle, finished) {
   if (key === idleKey) return;
   idleKey = key;
   const sub = finished ? `Chat and games carry on. ${playlist.items.length} in the list` : n && can ? `${playlist.items.length} in Up next` : n ? 'Waiting for a moderator to play something'
-    : 'Chat and games still work. Videos come from the Android app.';
+    : adds.ok ? 'Chat and games still work. Add a video or music in Up next.' : 'Chat and games still work. Videos come from the Android app.';
   bar.innerHTML = `<div class="idle-text"><b>${finished ? "That's the end of Up next" : 'Nothing playing'}</b><span>${esc(sub)}</span></div>
     ${n && can ? `<button id="idle-play" class="primary small">${svg('play')}${finished ? 'Start over' : 'Play'}</button>` : ''}`;
 }
@@ -712,7 +715,10 @@ function renderUpNext() {
   const head = `<div class="list-head"><span class="title">${items.length ? `${items.length} video${items.length === 1 ? '' : 's'}` : ''}</span>
     <button class="pill ${playlist.loop ? 'on' : ''}" data-act="loop" aria-pressed="${playlist.loop}">Loop</button>
     <button class="pill" data-act="shuffle">Shuffle the rest</button></div>`;
-  if (!items.length) { el.innerHTML = `<div class="empty">Nothing queued yet.<br>Anyone with the app on an Android phone can add videos.</div>`; return; }
+  if (!items.length) {
+    el.innerHTML = `<div class="empty">Nothing queued yet.<br>${adds.ok ? 'Add a video or some music from this device, or a link.' : 'Anyone with the app on an Android phone can add videos.'}</div>`;
+    el.prepend(addsEl); return;
+  }
   const marks = (playlist.bookmarks || []).slice().reverse().map((b) => {
     const it = items.find((x) => x.itemId === b.itemId); if (!it) return '';
     return `<button class="bmark" data-act="bmark" data-item="${esc(b.itemId)}" data-pos="${b.positionMs}">${svg('bookmark')}<span>${esc(b.label || it.title)} · ${fmt(b.positionMs)}</span></button>`;
@@ -737,7 +743,119 @@ function renderUpNext() {
         <div class="item-text"><div class="item-title">${esc(it.title)}</div><div class="item-meta">${meta}</div></div>
       </div></div>`;
   }).join('');
+  el.prepend(addsEl);
 }
+
+// ------------------------------------------------------------------ adding from the browser
+// Browsers can't serve files, so the phone this page came from (the host, or the phone you joined through) keeps
+// what you upload, or downloads a link for you, and adds it as yours. Its own element, so typing survives re-renders.
+const adds = { ok: false, links: false, jobs: [], uploads: [], hidden: new Set(), linkOpen: false, timer: null };
+const addsEl = document.createElement('div');
+addsEl.id = 'adds';
+const addsQ = () => `a=${MEDIA_TOKEN}&by=${encodeURIComponent(nodeId)}`;
+const filePick = Object.assign(document.createElement('input'), { type: 'file', accept: 'video/*,audio/*', multiple: true, hidden: true });
+document.body.append(filePick);
+
+async function addsPoll() {
+  clearTimeout(adds.timer);
+  if (!nodeId || !MEDIA_TOKEN) return;
+  try {
+    const r = await fetch(`/adds?${addsQ()}`, { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); adds.ok = true; adds.links = j.links; adds.jobs = j.jobs || []; } else adds.ok = false;
+  } catch (e) { /* offline for a moment */ }
+  renderAdds();
+  const busy = adds.uploads.some((u) => u.state === 'running') || adds.jobs.some((j) => j.state === 'running');
+  adds.timer = setTimeout(addsPoll, busy ? 1500 : 15000);
+}
+
+/** What a finished add means here: in moderated mode it's a suggestion, unless moderators let them straight in. */
+function addedWord() {
+  return modState.mode === 'MODERATED' && !isMod(nodeId) && !modState.autoApprove ? 'Sent to the moderators' : 'Added to Up next';
+}
+
+function jobLine(j) {
+  const pct = j.percent >= 0 ? ` · ${Math.round(j.percent)}%` : '';
+  if (j.state === 'failed') return `Couldn't add ${j.title}: ${j.error || 'something went wrong'}`;
+  if (j.state === 'done') return j.kind === 'download' ? `Downloaded: ${j.title}` : `${addedWord()}: ${j.title}`;
+  if (j.kind === 'upload') return `Sending ${j.title}${pct}`;
+  if (j.kind === 'download') return j.percent >= 0 ? `Downloading ${j.title}${pct}` : `Getting ready to download ${j.title}…`;
+  if (j.kind === 'convert') return `Converting ${j.title} so it plays everywhere${pct}`;
+  return `Adding ${j.title}…`;
+}
+
+addsEl.innerHTML = `<div class="add-btns">
+    <button class="pill add-btn" data-act="add-file">${svg('upload')}<span>Add from this device</span></button>
+    <button class="pill add-btn hidden" data-act="add-link">${svg('download')}<span>Download a link</span></button>
+  </div>
+  <form class="add-link hidden" autocomplete="off">
+    <input id="add-url" type="url" inputmode="url" placeholder="https://… (YouTube, Reddit, Vimeo…)" aria-label="Link">
+    <div class="field-row"><select id="add-q" aria-label="Quality">
+      <option value="HD">720p (plays well everywhere)</option>
+      <option value="BEST">Up to 1080p</option>
+      <option value="SOUND">Sound only</option></select>
+    <button class="primary small" type="submit">Download</button></div>
+    <div class="hint-line">The phone you joined through downloads it and adds it for you. Only download what you have the right to.</div>
+  </form>
+  <div class="add-jobs"></div>`;
+
+function renderAdds() {
+  const show = adds.ok && !muteOf(nodeId);
+  addsEl.classList.toggle('hidden', !show);
+  if (!show) return;
+  const linkBtn = addsEl.querySelector('[data-act="add-link"]');
+  linkBtn.classList.toggle('hidden', !adds.links);
+  linkBtn.classList.toggle('on', adds.linkOpen);
+  addsEl.querySelector('.add-link').classList.toggle('hidden', !(adds.links && adds.linkOpen));
+  const all = adds.uploads.concat(adds.jobs).filter((j) => !adds.hidden.has(j.id));
+  addsEl.querySelector('.add-jobs').innerHTML = all.map((j) => `<div class="add-job ${j.state}">
+      ${j.state === 'running' ? `<div class="bar"><i style="width:${j.percent >= 0 ? j.percent : 0}%" class="${j.percent >= 0 ? '' : 'indef'}"></i></div>` : ''}
+      <span class="t">${esc(jobLine(j))}</span>
+      <button class="icon-btn" data-act="${j.state === 'running' ? 'add-cancel' : 'add-hide'}" data-id="${esc(j.id)}" aria-label="${j.state === 'running' ? 'Cancel' : 'Dismiss'}">${svg('close')}</button></div>`).join('');
+}
+
+function uploadFile(f) {
+  const u = { id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: f.name.replace(/\.[^.]+$/, ''), kind: 'upload', percent: 0, state: 'running' };
+  adds.uploads.push(u);
+  const x = new XMLHttpRequest();
+  u.xhr = x;
+  x.open('POST', `/add-file?${addsQ()}&name=${encodeURIComponent(f.name)}&type=${encodeURIComponent(f.type || '')}`);
+  x.upload.onprogress = (e) => { if (e.lengthComputable) { u.percent = 100 * e.loaded / e.total; renderAdds(); } };
+  x.onload = () => {
+    if (x.status === 200) adds.uploads.splice(adds.uploads.indexOf(u), 1); // the phone lists it from here on
+    else { u.state = 'failed'; u.error = x.status === 413 ? 'too big' : (x.statusText || `error ${x.status}`); }
+    addsPoll();
+  };
+  x.onerror = () => { u.state = 'failed'; u.error = 'the connection dropped'; renderAdds(); };
+  x.onabort = () => { adds.uploads.splice(adds.uploads.indexOf(u), 1); renderAdds(); };
+  x.send(f);
+  renderAdds();
+}
+
+filePick.addEventListener('change', () => { [...filePick.files].forEach(uploadFile); filePick.value = ''; });
+addsEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || !b.dataset.act) return;
+  e.stopPropagation();
+  if (b.dataset.act === 'add-file') filePick.click();
+  else if (b.dataset.act === 'add-link') { adds.linkOpen = !adds.linkOpen; renderAdds(); if (adds.linkOpen) $('#add-url').focus(); }
+  else if (b.dataset.act === 'add-hide') { adds.hidden.add(b.dataset.id); renderAdds(); }
+  else if (b.dataset.act === 'add-cancel') {
+    const u = adds.uploads.find((x) => x.id === b.dataset.id);
+    if (u) u.xhr.abort(); else fetch(`/add-cancel?${addsQ()}&id=${encodeURIComponent(b.dataset.id)}`).then(addsPoll);
+  }
+});
+addsEl.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = $('#add-url').value.trim(), q = $('#add-q').value;
+  if (!/^https?:\/\//i.test(url)) { $('#add-url').focus(); return; }
+  try {
+    const r = await fetch(`/add-link?${addsQ()}`, { method: 'POST', body: JSON.stringify({ url, quality: q }) });
+    if (!r.ok) throw new Error(r.statusText || `error ${r.status}`);
+    $('#add-url').value = ''; adds.linkOpen = false;
+  } catch (err) {
+    adds.uploads.push({ id: `err-${Date.now()}`, title: url, kind: 'download', state: 'failed', error: err.message });
+  }
+  addsPoll();
+});
 $('#tab-next').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.act === 'approve' || b.dataset.act === 'reject') return modCmd(b.dataset.act.toUpperCase(), { itemId: b.dataset.item });

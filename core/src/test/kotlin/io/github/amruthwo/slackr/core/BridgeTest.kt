@@ -245,6 +245,28 @@ class BridgeTest {
         assertContentEquals(png, URL("http://127.0.0.1:${b.ports.http}/img/${img.hash}?a=$token").readBytes())
     }
 
+    /** Adding for a browser (Cmd.forNodeId) only works for browsers behind the phone that asks; never for other phones. */
+    @Test fun addingForSomeoneElse() {
+        host()
+        val b = join("Bridge", root, skewNs = 0, bridge = true)
+        waitFor("bridge in") { b.party.meshNow() != null }
+        val d = join("Dee", b, skewNs = 0)
+        val e = join("Eve", root, skewNs = 0)
+        waitFor("everyone") { root.party.roster.value.size == 4 }
+        fun item(id: String) = Item(id, "hash-$id", id, 60_000, 1_000, contributor = Contributor("", ""))
+        // For a phone (not a browser), behind it or not: ignored, by the host and by the bridge's own phone alike.
+        b.party.contribute(item("for-dee"), forNodeId = d.profile.nodeId)
+        e.party.contribute(item("for-dee-2"), forNodeId = d.profile.nodeId)
+        root.party.contribute(item("for-eve"), forNodeId = e.profile.nodeId)
+        b.party.contribute(item("for-nobody"), forNodeId = "nobody")
+        // Their own: fine.
+        b.party.contribute(item("own"))
+        waitFor("own item") { root.party.playlist.value.items.any { it.itemId == "own" } }
+        Thread.sleep(500)
+        assertEquals(listOf("own"), root.party.playlist.value.items.map { it.itemId })
+        assertEquals(b.profile.nodeId, root.party.playlist.value.items.single().contributor.nodeId)
+    }
+
     /**
      * SPEC §3.2: 50 people, a host with 7 bridges and 6 people behind each. Everyone must see everyone, keep mesh
      * time within a few ms, and get chat quickly.

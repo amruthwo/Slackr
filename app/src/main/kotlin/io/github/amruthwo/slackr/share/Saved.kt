@@ -25,7 +25,7 @@ object Saved {
     fun folder(audio: Boolean) = if (audio) "Music/Slackr" else "Movies/Slackr"
 
     /** Copies [input] into Movies/Slackr or Music/Slackr as [name] and returns its address there. */
-    suspend fun store(context: Context, name: String, mime: String, input: InputStream): Uri = withContext(Dispatchers.IO) {
+    suspend fun store(context: Context, name: String, mime: String, input: InputStream, expectedBytes: Long = -1): Uri = withContext(Dispatchers.IO) {
         val audio = mime.startsWith("audio/")
         val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -38,7 +38,8 @@ object Saved {
         val cr = context.contentResolver
         val uri = cr.insert(collection, values) ?: error("Couldn't save to ${folder(audio)}")
         try {
-            cr.openOutputStream(uri)!!.use { out -> input.use { it.copyTo(out, 1 shl 20) } }
+            val n = cr.openOutputStream(uri)!!.use { out -> input.use { it.copyTo(out, 1 shl 20) } }
+            if (expectedBytes >= 0 && n != expectedBytes) error("The upload stopped part way")
             cr.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             runCatching { cr.delete(uri, null, null) }
@@ -59,10 +60,14 @@ object Saved {
         store(context, name, mime, cr.openInputStream(source) ?: error("Couldn't read $name"))
     }
 
-    /** Into the Library, and into Up next when in a party (and [toParty]). */
-    suspend fun keep(context: Context, uris: List<Uri>, toParty: Boolean) {
+    /**
+     * Into the Library, and into Up next when in a party (and [toParty]). For a browser ([forNodeId]): added for
+     * them straight away, converted first if it wouldn't play everywhere (they can't answer the phone's question).
+     */
+    suspend fun keep(context: Context, uris: List<Uri>, toParty: Boolean, forNodeId: String? = null) {
         Library.addVideos(context, uris)
-        if (toParty && Parties.party.value != null) Parties.queueLater(uris)
+        if (!toParty || Parties.party.value == null) return
+        if (forNodeId != null) uris.forEach { BrowserAdds.addFor(context, it, forNodeId) } else Parties.queueLater(uris)
     }
 }
 

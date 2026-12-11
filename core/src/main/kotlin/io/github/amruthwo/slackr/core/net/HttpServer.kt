@@ -31,6 +31,12 @@ enum class CachePolicy { LONG, REVALIDATE, NEVER }
 /** The biggest POST accepted (chat pictures and GIFs). */
 const val MAX_UPLOAD = 8L shl 20
 
+/** The biggest file a browser can add to the party (streamed to storage, not held in memory). */
+const val MAX_FILE = 16L shl 30
+
+/** POSTs to these paths are streamed: [HttpRequest.stream] instead of [HttpRequest.body]. */
+val STREAMED_PATHS = setOf("/add-file")
+
 data class HttpRequest(
     val method: String,
     val path: String,
@@ -39,6 +45,9 @@ data class HttpRequest(
     val remoteAddress: String?,
     /** A POST's body (uploads), or null. */
     val body: ByteArray? = null,
+    /** A streamed POST's body (see [STREAMED_PATHS]), exactly [length] bytes, or null. */
+    val stream: InputStream? = null,
+    val length: Long = 0,
 ) {
     val isBrowser get() = headers["user-agent"]?.contains("Mozilla") == true
 }
@@ -114,6 +123,21 @@ class HttpServer(
             }
             if (method != "GET" && method != "HEAD" && method != "POST") return respond(out, 405, "Method Not Allowed")
             var body: ByteArray? = null
+            if (method == "POST" && path in STREAMED_PATHS) {
+                val len = headers["content-length"]?.toLongOrNull() ?: return respond(out, 411, "Length Required")
+                if (len < 0 || len > MAX_FILE) return respond(out, 413, "Too Large")
+                socket.soTimeout = 60_000
+                val bounded = Bounded(input, len)
+                val req = HttpRequest(method, path, query, headers, socket.inetAddress?.hostAddress, stream = bounded, length = len)
+                val r = resolve(req)
+                // (Refused before reading it all: the answer goes back anyway, and the connection closes.)
+                when (r) {
+                    is HttpResponse.Status -> respond(out, r.code, r.text)
+                    is HttpResponse.Body -> serve(req.copy(stream = null), r.source, out)
+                    is HttpResponse.Proxy -> respond(out, 502, "Bad Gateway")
+                }
+                return
+            }
             if (method == "POST") {
                 val len = headers["content-length"]?.toLongOrNull() ?: return respond(out, 411, "Length Required")
                 if (len < 0 || len > MAX_UPLOAD) return respond(out, 413, "Too Large")
@@ -239,4 +263,20 @@ class HttpServer(
             if (sb.length > 8192) return null
         }
     }
+}
+
+/** At most [left] bytes of [inner], then end of stream. */
+private class Bounded(private val inner: InputStream, private var left: Long) : InputStream() {
+    val remaining get() = left
+    override fun read(): Int {
+        if (left <= 0) return -1
+        return inner.read().also { if (it >= 0) left-- }
+    }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (left <= 0) return -1
+        val n = inner.read(b, off, minOf(len.toLong(), left).toInt())
+        if (n > 0) left -= n
+        return n
+    }
+    override fun available() = minOf(inner.available().toLong(), left).toInt()
 }

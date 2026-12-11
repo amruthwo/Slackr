@@ -34,6 +34,8 @@ interface Platform {
     fun apk(): Source? = null
     val build: PeerBuild
     val fullFlavor: Boolean get() = false
+    /** Files and links from the browsers this device serves (Android phones), or null. */
+    val webAdds: WebAdds? get() = null
     fun log(text: String) {}
     /** The cache of videos this device passes on (SPEC §6.2), or null for none. */
     val relayCache: io.github.amruthwo.slackr.core.net.RelayCache? get() = null
@@ -74,7 +76,7 @@ interface Party {
 
     fun command(cmd: Cmd)
     /** Adds a file this device has. */
-    fun contribute(item: Item) = command(Cmd(io.github.amruthwo.slackr.core.CmdAction.ADD, item = item))
+    fun contribute(item: Item, forNodeId: String? = null) = command(Cmd(io.github.amruthwo.slackr.core.CmdAction.ADD, item = item, forNodeId = forNodeId))
     fun ready(itemId: String)
     fun reportStats(stats: NodeStats)
     fun updateProfile(profile: Profile)

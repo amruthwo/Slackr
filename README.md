@@ -131,6 +131,12 @@ be signed in (Reddit, Instagram, X) can be signed in to from Settings, Downloads
 yt-dlp updates from Settings when sites change. Link downloads are in the full APKs only; lite can still take shared
 files. Only download what you have the right to.
 
+**Adding from a browser**: iPhones and laptops can add too, from Up next: "Add from this device" uploads a video or
+sound file, and "Download a link" has the phone they joined through download it (when that phone has the full app).
+That phone keeps the file in Movies/Slackr or Music/Slackr and serves it; it's listed as added by the person in the
+browser, and moderated mode, mutes and suggestions apply to them as to anyone. Files that wouldn't play everywhere are
+converted first.
+
 **Downloads** (full build): share a link from YouTube, Reddit and others and it's added to the playlist.
 
 **Privacy**: no analytics, no crash reporting, no cloud backups. Every link between phones and browsers is

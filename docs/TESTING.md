@@ -311,3 +311,23 @@ On devices (full build)
 On devices (lite build)
 - [ ] No Download from a link button or Downloads settings; sharing a link isn't offered; sharing files works.
 
+## v0.1.5: adding from a browser
+
+Automated
+- `BridgeTest.addingForSomeoneElse`: a phone can't add for another phone (behind it or not), nor for someone who
+  isn't there; its own adds still work.
+- `tools/webtest/adds_test.py` (with the demo host standing in for the phone): an upload lands in Up next as the
+  browser's; a link shows download progress and lands as theirs; a failing link says why and can be dismissed;
+  moderated mode makes an upload a suggestion under the browser's name; a browser behind the bridge adds through it
+  (credited to them, served by the bridge); a forged request to add for someone behind another phone is ignored.
+
+On devices
+- [ ] iPhone Safari: Add from this device with a video from Photos (HEVC .mov): it uploads with progress, converts on
+  the phone ("Converting … so it plays everywhere"), then plays for everyone.
+- [ ] Laptop: upload an MP3; it plays as music, in Music/Slackr on the phone.
+- [ ] Laptop: Download a link (YouTube) through a full-build host; progress, then in Up next as yours. The phone shows
+  "Downloading for someone in the party".
+- [ ] Through a bridge phone: the bridge downloads and serves it; everyone can play it.
+- [ ] Host on lite: no Download a link button in the browser; uploads still work.
+- [ ] Moderated party: an upload from a member goes to the moderators; approving it plays fine.
+

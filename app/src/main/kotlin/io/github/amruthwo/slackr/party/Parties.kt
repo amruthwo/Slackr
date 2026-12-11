@@ -331,11 +331,11 @@ object Parties {
     // ------------------------------------------------------------------ adding videos
 
     /** Adds a probed video: this phone serves it from now on. */
-    fun add(p: LocalMedia.Probed) {
+    fun add(p: LocalMedia.Probed, forNodeId: String? = null) {
         val party = _party.value ?: return
         LocalMedia.register(p)
         val me = Me.profile.value
-        party.contribute(p.item.copy(contributor = io.github.amruthwo.slackr.core.Contributor(me.nodeId, me.name), sources = listOf(me.nodeId)))
+        party.contribute(p.item.copy(contributor = io.github.amruthwo.slackr.core.Contributor(me.nodeId, me.name), sources = listOf(me.nodeId)), forNodeId)
     }
 
     private val _pendingAdds = MutableStateFlow<List<Uri>>(emptyList())
@@ -345,13 +345,15 @@ object Parties {
     fun takePendingAdds(): List<Uri> { var out = emptyList<Uri>(); _pendingAdds.update { out = it; emptyList() }; return out }
 
     /** Converts a video for everyone, then adds the copy. */
-    fun convertAndAdd(context: Context, p: LocalMedia.Probed, small: Boolean) {
+    /** Returns the conversion's id; [onAdded] once the copy is in (true) or couldn't be read (false). */
+    fun convertAndAdd(context: Context, p: LocalMedia.Probed, small: Boolean, forNodeId: String? = null, onAdded: (Boolean) -> Unit = {}): String {
         val app = context.applicationContext
-        Converter.enqueue(app, p.item.title, p.uri, small, audio = p.item.isAudio) { file ->
+        return Converter.enqueue(app, p.item.title, p.uri, small, audio = p.item.isAudio) { file ->
             scope.launch {
                 runCatching { LocalMedia.probe(app, Uri.fromFile(file)) }.onSuccess { converted ->
-                    add(converted.copy(item = converted.item.copy(title = p.item.title, artist = p.item.artist, album = p.item.album)))
-                }
+                    add(converted.copy(item = converted.item.copy(title = p.item.title, artist = p.item.artist, album = p.item.album)), forNodeId)
+                    onAdded(true)
+                }.onFailure { onAdded(false) }
             }
         }
     }

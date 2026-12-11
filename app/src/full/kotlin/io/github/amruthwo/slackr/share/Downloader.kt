@@ -100,8 +100,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val label = inputData.getString(KEY_TITLE) ?: url
         val quality = runCatching { Downloads.Quality.valueOf(inputData.getString(KEY_QUALITY)!!) }.getOrDefault(Downloads.Quality.HD)
         val toParty = inputData.getBoolean(KEY_TO_PARTY, true)
+        val forNodeId = inputData.getString(KEY_FOR)
         ensureChannel(applicationContext)
-        setForeground(foregroundInfo(label, 0, indeterminate = true))
+        setForeground(foregroundInfo(label, 0, indeterminate = true, forBrowser = forNodeId != null))
         val dir = File(applicationContext.cacheDir, "downloads/$id").apply { mkdirs() }
         return try {
             YtDlp.ensure(applicationContext)
@@ -136,7 +137,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     val now = System.currentTimeMillis()
                     if (now - last > 700 && progress >= 0f) {
                         last = now
-                        notify(foregroundInfo(label, progress.toInt(), indeterminate = false).notification)
+                        notify(foregroundInfo(label, progress.toInt(), indeterminate = false, forBrowser = forNodeId != null).notification)
                         setProgressAsync(workDataOf(Downloads.KEY_PROGRESS to progress))
                     }
                 }
@@ -144,7 +145,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.extension.lowercase() !in setOf("part", "ytdl", "json", "jpg", "webp", "png") }.orEmpty()
             if (files.isEmpty()) error("The download didn't produce a file")
             val saved = files.map { Saved.store(applicationContext, it, mimeOf(it)) }
-            Saved.keep(applicationContext, saved, toParty)
+            Saved.keep(applicationContext, saved, toParty, forNodeId)
             finished(true, "Saved to ${Saved.folder(quality.audio)}", files.first().nameWithoutExtension +
                 if (toParty && io.github.amruthwo.slackr.party.Parties.party.value != null) " · added to Up next" else "")
             Result.success()
@@ -174,11 +175,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         "mkv" -> "video/x-matroska"; else -> "video/mp4"
     }
 
-    private fun foregroundInfo(title: String, percent: Int, indeterminate: Boolean): ForegroundInfo {
+    private fun foregroundInfo(title: String, percent: Int, indeterminate: Boolean, forBrowser: Boolean = false): ForegroundInfo {
         val cancel = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val n = NotificationCompat.Builder(applicationContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Downloading to Slackr")
+            .setContentTitle(if (forBrowser) "Downloading for someone in the party" else "Downloading to Slackr")
             .setContentText(title)
             .setProgress(100, percent, indeterminate)
             .setOngoing(true)
@@ -188,10 +189,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return ForegroundInfo(notifId, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
 
+    @android.annotation.SuppressLint("MissingPermission") // canNotify checks it
     private fun notify(n: android.app.Notification) {
         if (canNotify(applicationContext)) runCatching { NotificationManagerCompat.from(applicationContext).notify(notifId, n) }
     }
 
+    @android.annotation.SuppressLint("MissingPermission") // canNotify checks it
     private fun finished(ok: Boolean, title: String, text: String, signIn: Site? = null) {
         if (!canNotify(applicationContext)) return
         val target = if (signIn != null) SiteLoginActivity.intent(applicationContext, signIn) else Intent(applicationContext, MainActivity::class.java)
@@ -216,16 +219,19 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_TITLE = "title"
         const val KEY_QUALITY = "quality"
         const val KEY_TO_PARTY = "toParty"
-        const val KEY_ERROR = "error"
+        const val KEY_ERROR = DownloadErrors.KEY
+        const val KEY_FOR = "for"
 
-        fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean) {
+        /** Returns the download's id. [forNodeId]: a browser in the party asked this phone for it. */
+        fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean, forNodeId: String? = null): java.util.UUID {
             val req = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setInputData(workDataOf(KEY_URL to url, KEY_TITLE to (title ?: url), KEY_QUALITY to quality.name, KEY_TO_PARTY to toParty))
+                .setInputData(workDataOf(KEY_URL to url, KEY_TITLE to (title ?: url), KEY_QUALITY to quality.name, KEY_TO_PARTY to toParty, KEY_FOR to forNodeId))
                 .addTag(Downloads.TAG)
                 .addTag("title:" + (title ?: url).take(120))
                 .apply { if (quality.audio) addTag("audio") }
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("dl:$url:${quality.name}", ExistingWorkPolicy.KEEP, req)
+            WorkManager.getInstance(context).enqueueUniqueWork("dl:$url:${quality.name}:${forNodeId.orEmpty()}", ExistingWorkPolicy.KEEP, req)
+            return req.id
         }
 
         fun ensureChannel(context: Context) {

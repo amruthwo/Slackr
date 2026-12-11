@@ -320,9 +320,13 @@ class PartyHost(
 
     /** A playlist command from [from], as the rules allow: done, turned into a suggestion, or dropped. */
     private fun playlistCmd(from: Profile, cmd: Cmd) {
-        when (moderation.playlist(from.nodeId, cmd.action)) {
-            io.github.amruthwo.slackr.core.Verdict.ALLOW -> sequencer.command(from.nodeId, sanitize(from, cmd))
-            io.github.amruthwo.slackr.core.Verdict.SUGGEST -> sanitize(from, cmd).item?.let { moderation.suggest(it, from.name); modChanged() }
+        // Added for a browser behind [from]: theirs, under their rules. Anyone else's id is ignored.
+        val forWeb = cmd.forNodeId?.takeIf { cmd.action == CmdAction.ADD }?.let { browserBehind(from, it) }
+        if (cmd.forNodeId != null && cmd.action == CmdAction.ADD && forWeb == null) return
+        val who = forWeb ?: from
+        when (moderation.playlist(who.nodeId, cmd.action)) {
+            io.github.amruthwo.slackr.core.Verdict.ALLOW -> sequencer.command(who.nodeId, sanitize(from, cmd, forWeb))
+            io.github.amruthwo.slackr.core.Verdict.SUGGEST -> sanitize(from, cmd, forWeb).item?.let { moderation.suggest(it, who.name); modChanged() }
             io.github.amruthwo.slackr.core.Verdict.DENY -> {}
         }
     }
@@ -492,11 +496,22 @@ class PartyHost(
 
     // ------------------------------------------------------------------ internals
 
-    /** A contributed item's contributor and sources are whoever sent it, whatever the message claims. */
-    private fun sanitize(from: Profile, cmd: Cmd): Cmd {
+    /**
+     * A contributed item's sources are whoever sent it, and its contributor them too, or the browser they added it
+     * for, whatever the message claims.
+     */
+    private fun sanitize(from: Profile, cmd: Cmd, forWeb: Profile? = null): Cmd {
         if (cmd.action != CmdAction.ADD) return cmd
         val item = cmd.item ?: return cmd
-        return cmd.copy(item = item.copy(contributor = Contributor(from.nodeId, from.name), sources = listOf(from.nodeId)))
+        val by = forWeb ?: from
+        return cmd.copy(item = item.copy(contributor = Contributor(by.nodeId, by.name), sources = listOf(from.nodeId)), forNodeId = null)
+    }
+
+    /** [forId], if it's a browser that joined through [from]'s phone (straight to this one, when [from] is the host). */
+    private fun browserBehind(from: Profile, forId: String): Profile? {
+        val p = sessions[forId]?.takeIf { it.web } ?: return null
+        val behind = if (from.nodeId == _me.value.nodeId) p !is Remote else (p as? Remote)?.parent == from.nodeId
+        return if (behind) p.profile else null
     }
 
     // ------------------------------------------------------------------ ask to join
