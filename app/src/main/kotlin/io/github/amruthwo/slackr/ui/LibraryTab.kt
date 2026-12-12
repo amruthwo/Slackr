@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -115,6 +117,13 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
     val counts = remember(lib) { IntArray(3).also { n -> lib.videos.forEach { n[section(it)]++ } } }
     var section by rememberSaveable { mutableStateOf(startSection ?: (0..2).firstOrNull { counts[it] > 0 } ?: 0) }
     val shown = remember(lib, section) { if (section == PLAYLISTS) emptyList() else lib.videos.filter { section(it) == section } }
+    // Music: by album, artist or song (from the songs' tags), or by folder. Podcasts: shows found online, or a show's episodes.
+    var musicMode by rememberSaveable { mutableStateOf(0) }
+    var musicPick by rememberSaveable { mutableStateOf("") }
+    var podcast by rememberSaveable { mutableStateOf("") }
+    val shelf = section == MUSIC && musicMode != FOLDER_MODE && shown.isNotEmpty()
+    BackHandler(enabled = musicPick.isNotEmpty()) { musicPick = "" }
+    BackHandler(enabled = podcast.isNotEmpty()) { podcast = "" }
     val searching = query.isNotBlank()
     val (folders, videos) = remember(shown, path, query) {
         if (searching) emptyList<FolderEntry>() to Folders.search(shown, query) else Folders.list(shown, path)
@@ -123,6 +132,8 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
     Column(Modifier.fillMaxSize()) {
     if (section == PLAYLISTS) {
         SavedPlaylists(Modifier.weight(1f)) { entries -> adder.take(entries.map { Uri.parse(it.uri) }) }
+    } else if (section == PODCASTS && podcast.isNotEmpty()) {
+        PodcastPane(podcast, Modifier.weight(1f), onOpen = { podcast = it }, onBack = { podcast = "" }, onAdd = { uri -> adder.take(listOf(Uri.parse(uri))) })
     } else {
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
@@ -160,7 +171,16 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
         scanning?.let { n -> item { Text(if (n == 0) "Looking for videos and music…" else "Found $n so far…", color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         note?.let { n -> item { Text(n, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
 
-        if (!searching && path.isNotEmpty()) item {
+        if (section == MUSIC && shown.isNotEmpty()) item {
+            MusicModes(musicMode) { musicMode = it; musicPick = ""; path = "" }
+            val tagging by io.github.amruthwo.slackr.party.MusicTags.progress.collectAsState()
+            tagging?.let { (n, of) -> Text("Reading song info… $n of $of", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+        }
+        if (shelf) musicItems(shown, musicMode, query, musicPick, { musicPick = it }, added) { queue(it) }
+        if (section == PODCASTS && path.isEmpty() && !searching) podcastShows(shown.isNotEmpty()) { podcast = it }
+
+        if (!shelf && !searching && path.isNotEmpty()) item {
             val all = remember(lib, path) { Folders.allIn(lib.videos, path) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { path = Folders.parent(path) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Up a folder") }
@@ -170,23 +190,23 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
             }
         }
 
-        if (lib.videos.isEmpty() && scanning == null) item {
+        if (lib.videos.isEmpty() && scanning == null && section != PODCASTS) item {
             Text("Add a folder of videos or music (its subfolders stay as folders) or single files. They stay here for every party, " +
                 "and nothing is shared until you add one to Up next.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         } else if (shown.isEmpty() && scanning == null) item {
             Text(when (section) {
                 MUSIC -> "No music yet. Add a folder of songs, or files."
-                PODCASTS -> "No podcasts or audiobooks yet. Add a folder of them: anything in a folder named Podcasts or Audiobooks shows here."
+                PODCASTS -> "Episodes you download show here, and so does anything in a folder named Podcasts or Audiobooks."
                 else -> "No videos yet. Add a folder of videos, or files."
             },
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
-        if (searching && videos.isEmpty()) item {
+        if (!shelf && searching && videos.isEmpty()) item {
             Text("Nothing matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
 
-        items(folders, key = { "f:" + it.path }) { f ->
+        if (!shelf) items(folders, key = { "f:" + it.path }) { f ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(
                     onClick = { path = f.path },
@@ -204,7 +224,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
                 }
             }
         }
-        items(videos, key = { "v:" + it.uri }) { v ->
+        if (!shelf) items(videos, key = { "v:" + it.uri }) { v ->
             VideoRow(v, showFolder = searching, added = v.uri in added,
                 onAdd = { queue(listOf(v)) },
                 onLongPress = { if (v.folder.isEmpty()) forgetting = v.title to v.uri })
@@ -219,7 +239,7 @@ internal fun LibraryTab(adder: QueueAdder, suggest: Boolean = false, startSectio
             TabEntry(Glyphs.Mic, "Podcasts", BrandColors.Red),
             TabEntry(Glyphs.Playlist, "Playlists", BrandColors.Yellow),
         ),
-        selected = section, onSelect = { section = it; path = ""; query = "" },
+        selected = section, onSelect = { section = it; path = ""; query = ""; musicPick = ""; podcast = "" },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
     )
     }
@@ -294,6 +314,7 @@ private fun PasteLinkDialog(onDismiss: () -> Unit, onGo: (String) -> Unit) {
     )
 }
 
+private const val FOLDER_MODE = 3
 private const val MUSIC = 1
 private const val PODCASTS = 2
 private const val PLAYLISTS = 3
@@ -346,5 +367,270 @@ private fun SavedPlaylists(modifier: Modifier, onAdd: (List<io.github.amruthwo.s
             confirmButton = { TextButton(onClick = { io.github.amruthwo.slackr.party.Playlists.delete(p.id); deleting = null }) { Text("Delete", color = LocalSemantic.current.mod) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
+    }
+}
+
+// ------------------------------------------------------------------ music: albums, artists, songs
+
+@Composable
+private fun MusicModes(mode: Int, onMode: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf("Albums", "Artists", "Songs", "Folders").forEachIndexed { i, label ->
+            androidx.compose.material3.FilterChip(selected = i == mode, onClick = { onMode(i) }, label = { Text(label, maxLines = 1) },
+                modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** Albums as a grid, artists, or songs; [pick] opens one album ("a:<key>") or artist ("r:<name>"). */
+private fun androidx.compose.foundation.lazy.LazyListScope.musicItems(
+    songs: List<LibVideo>, mode: Int, query: String, pick: String, onPick: (String) -> Unit, added: List<String>, queue: (List<LibVideo>) -> Unit,
+) {
+    val shelf = io.github.amruthwo.slackr.core.MusicShelf
+    if (query.isNotBlank()) {
+        val found = shelf.search(songs, query)
+        if (found.isEmpty()) item { Text("Nothing matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+        items(found, key = { "s:" + it.uri }) { v -> SongRow(v, v.uri in added, showAlbum = true) { queue(listOf(v)) } }
+        return
+    }
+    when {
+        pick.startsWith("a:") -> {
+            val album = shelf.albums(songs).firstOrNull { it.key == pick.removePrefix("a:") } ?: return
+            item { PickHeader(album.title, album.artist, album.songs.first(), onBack = { onPick("") }) { queue(album.songs) } }
+            items(album.songs, key = { "s:" + it.uri }) { v -> SongRow(v, v.uri in added, showAlbum = false, number = v.track) { queue(listOf(v)) } }
+        }
+        pick.startsWith("r:") -> {
+            val artist = shelf.artists(songs).firstOrNull { it.name.lowercase() == pick.removePrefix("r:") } ?: return
+            item { PickHeader(artist.name, io.github.amruthwo.slackr.core.countWords(artist.songs.size, artist.songs.size), artist.songs.first(),
+                onBack = { onPick("") }) { queue(artist.albums.flatMap { it.songs } + artist.songs.filter { it.albumKey.isEmpty() }) } }
+            albumGrid(artist.albums, onPick)
+            val loose = artist.songs.filter { it.albumKey.isEmpty() }
+            if (loose.isNotEmpty()) item { Text("Songs", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+            items(loose, key = { "s:" + it.uri }) { v -> SongRow(v, v.uri in added, showAlbum = false) { queue(listOf(v)) } }
+        }
+        mode == 0 -> {
+            val albums = shelf.albums(songs)
+            albumGrid(albums, onPick)
+            val loose = songs.filter { it.albumKey.isEmpty() }.sortedWith(compareBy(io.github.amruthwo.slackr.core.NaturalOrder) { it.title })
+            if (loose.isNotEmpty()) item { Text(if (albums.isEmpty()) "Songs" else "Not on an album", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+            items(loose, key = { "s:" + it.uri }) { v -> SongRow(v, v.uri in added, showAlbum = false) { queue(listOf(v)) } }
+        }
+        mode == 1 -> items(shelf.artists(songs), key = { "r:" + it.name.lowercase() }) { a -> ArtistRow(a) { onPick("r:" + a.name.lowercase()) } }
+        else -> items(songs.sortedWith(compareBy(io.github.amruthwo.slackr.core.NaturalOrder) { it.title }), key = { "s:" + it.uri }) { v ->
+            SongRow(v, v.uri in added, showAlbum = true) { queue(listOf(v)) }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.albumGrid(albums: List<io.github.amruthwo.slackr.core.MusicShelf.Album>, onPick: (String) -> Unit) {
+    albums.chunked(3).forEachIndexed { r, row ->
+        item(key = "ar:$r:" + row.first().key) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { a -> AlbumTile(a, Modifier.weight(1f)) { onPick("a:" + a.key) } }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun songArt(v: LibVideo): android.graphics.Bitmap? {
+    val context = LocalContext.current
+    val key = v.albumKey.ifEmpty { "song|" + v.uri }
+    val b by produceState(io.github.amruthwo.slackr.party.MusicTags.cached(key), key, v.tagged) {
+        if (value == null) value = io.github.amruthwo.slackr.party.MusicTags.art(context, key)
+    }
+    return b
+}
+
+@Composable
+private fun AlbumTile(a: io.github.amruthwo.slackr.core.MusicShelf.Album, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick).padding(bottom = 6.dp)) {
+        ArtTile(songArt(a.songs.first()), RoundedCornerShape(12.dp), Modifier.fillMaxWidth().aspectRatio(1f), Glyphs.Music, BrandColors.Green)
+        Text(a.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Text(a.artist, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ArtistRow(a: io.github.amruthwo.slackr.core.MusicShelf.Artist, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick).padding(vertical = 6.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ArtTile(songArt(a.albums.firstOrNull()?.songs?.first() ?: a.songs.first()), androidx.compose.foundation.shape.CircleShape, Modifier.size(48.dp), Glyphs.Music, BrandColors.Green)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(a.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val n = a.albums.size
+            Text((if (n > 0) "$n album${if (n == 1) "" else "s"} · " else "") + io.github.amruthwo.slackr.core.countWords(a.songs.size, a.songs.size),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SongRow(v: LibVideo, added: Boolean, showAlbum: Boolean, number: Int = 0, onAdd: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (number > 0 && !showAlbum) Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.width(32.dp))
+        else ArtTile(songArt(v), RoundedCornerShape(8.dp), Modifier.size(44.dp), Glyphs.Music, BrandColors.Green)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(v.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = listOf(v.artist.ifBlank { v.albumArtist }, if (showAlbum) v.album else "", duration(v.durationMs)).filter { it.isNotBlank() }.joinToString(" · ")
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onAdd, enabled = !added) { Icon(if (added) Icons.Rounded.Check else Icons.Rounded.Add, if (added) "Added" else "Add ${v.title} to Up next") }
+    }
+}
+
+@Composable
+private fun PickHeader(title: String, sub: String, artOf: LibVideo, onBack: () -> Unit, onAddAll: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        ArtTile(songArt(artOf), RoundedCornerShape(12.dp), Modifier.size(72.dp), Glyphs.Music, BrandColors.Green)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        TextButton(onClick = onAddAll) { Text("Add all") }
+    }
+}
+
+private fun duration(ms: Long): String = if (ms <= 0) "" else (ms / 1000).let { s -> if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = this.combinedClickable(onClick = onClick)
+
+// ------------------------------------------------------------------ podcasts
+
+/** In the Podcasts section's list: Find podcasts, and the shows subscribed to. */
+private fun androidx.compose.foundation.lazy.LazyListScope.podcastShows(haveFiles: Boolean, onOpen: (String) -> Unit) {
+    item {
+        val online by io.github.amruthwo.slackr.Prefs.online.collectAsState()
+        OutlinedButton(onClick = { onOpen(SEARCH) }, enabled = online, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(6.dp)); FitText("Find podcasts")
+        }
+        if (!online) Text("Online features are off (Settings, Online), so podcasts can't be found or downloaded.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    item {
+        val shows by io.github.amruthwo.slackr.share.Podcasts.shows.collectAsState()
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (shows.isNotEmpty()) Text("Your shows", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+            shows.forEach { s -> ShowRow(s) { onOpen(s.feedUrl) } }
+            if (shows.isNotEmpty() && haveFiles) Text("On this phone", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+private const val SEARCH = "?"
+
+@Composable
+private fun ShowRow(s: io.github.amruthwo.slackr.core.PodcastShow, trailing: @Composable () -> Unit = {}, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickableCompat(onClick).padding(vertical = 6.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        WebArt(s.artwork, RoundedCornerShape(10.dp), Modifier.size(52.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (s.author.isNotEmpty()) Text(s.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+/** Searching for podcasts ([at] is SEARCH), or one show's episodes ([at] is its feed). */
+@Composable
+private fun PodcastPane(at: String, modifier: Modifier, onOpen: (String) -> Unit, onBack: () -> Unit, onAdd: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pods = io.github.amruthwo.slackr.share.Podcasts
+    val subs by pods.shows.collectAsState()
+    val downloaded by pods.downloaded.collectAsState()
+    var note by remember(at) { mutableStateOf<String?>(null) }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (at == SEARCH) {
+            item {
+                var term by rememberSaveable { mutableStateOf("") }
+                var busy by remember { mutableStateOf(false) }
+                fun go() {
+                    if (term.isBlank() || busy) return
+                    busy = true; note = null
+                    scope.launch {
+                        runCatching { pods.search(context, term) }.fold(
+                            { pods.lastFound = it; if (it.isEmpty()) note = "No podcasts found for \"$term\"." },
+                            { note = it.message ?: "Couldn't search right now." })
+                        busy = false
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                    OutlinedTextField(term, { term = it }, singleLine = true, placeholder = { Text("Search podcasts") }, shape = RoundedCornerShape(24.dp),
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { go() }))
+                }
+                if (busy) Text("Searching…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+                Text("Search by Apple Podcasts; episodes come from each show's own feed.", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            items(pods.lastFound, key = { "p:" + it.feedUrl }) { s ->
+                val on = subs.any { it.feedUrl == s.feedUrl }
+                ShowRow(s, trailing = {
+                    TextButton(onClick = { if (on) pods.unsubscribe(s.feedUrl) else pods.subscribe(s) }) { Text(if (on) "Subscribed" else "Subscribe") }
+                }) { onOpen(s.feedUrl) }
+            }
+            return@LazyColumn
+        }
+        val show = subs.firstOrNull { it.feedUrl == at } ?: pods.lastFound.firstOrNull { it.feedUrl == at }
+        if (show == null) { item { TextButton(onClick = onBack) { Text("Back") } }; return@LazyColumn }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                WebArt(show.artwork, RoundedCornerShape(12.dp), Modifier.size(72.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(show.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (show.author.isNotEmpty()) Text(show.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            val on = subs.any { it.feedUrl == show.feedUrl }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                if (on) OutlinedButton(onClick = { pods.unsubscribe(show.feedUrl) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(44.dp)) { FitText("Unsubscribe") }
+                else Button(onClick = { pods.subscribe(show) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(44.dp)) { FitText("Subscribe") }
+            }
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+        }
+        item(key = "eps") {
+            var eps by remember(at) { mutableStateOf(pods.cached(at)) }
+            LaunchedEffect(at) {
+                runCatching { pods.refresh(context, show) }.fold({ eps = it; note = if (it.isEmpty()) "No episodes in this feed." else null },
+                    { if (eps.isEmpty()) note = it.message ?: "Couldn't read this show's feed." })
+            }
+            val getting = remember { mutableStateListOf<String>() }
+            val inParty = io.github.amruthwo.slackr.party.Parties.party.collectAsState().value != null
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                eps.take(60).forEach { e ->
+                    val have = downloaded[e.guid]
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(e.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val date = if (e.publishedMs > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(e.publishedMs)) else ""
+                            Text(listOf(date, duration(e.durationMs)).filter { it.isNotEmpty() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        when {
+                            have != null -> TextButton(onClick = { onAdd(have) }, enabled = inParty) { Text(if (inParty) "Add" else "Saved") }
+                            e.guid in getting -> Text("Getting…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp))
+                            else -> IconButton(onClick = {
+                                val why = io.github.amruthwo.slackr.share.Net.blocked(context)
+                                if (why != null && !io.github.amruthwo.slackr.Prefs.online.value) { note = why; return@IconButton }
+                                if (why != null) note = why // queued: waits for Wi-Fi
+                                getting += e.guid
+                                pods.download(context, show, e, toParty = inParty)
+                            }) { Icon(Glyphs.Download, "Download ${e.title}") }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

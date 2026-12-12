@@ -474,7 +474,7 @@ function tick() {
   if (!started || !clock.ready || link !== 'connected') { if (!video.paused) video.pause(); return; }
   const now = clock.toMesh(nowNs());
   const nowMs = performance.now();
-  const expected = positionAt(s, now);
+  const expected = positionAt(s, now) + soundOffset(); // this device's own speaker delay, set by ear
   setRate(nudge); // picks up a new party speed
   const cur = video.currentTime * 1000;
 
@@ -1625,6 +1625,8 @@ async function openProfile(first) {
   $('#pf-bursts').checked = showBursts;
   $('#pf-theme').value = store.get('theme', '');
   $('#pf-motion').checked = !!store.get('motion', false);
+  $('#pf-offset').value = String(Math.round(soundOffset() / 15) * 15);
+  $('#pf-offset-row').classList.toggle('hidden', first);
   $('#pf-bursts-row').classList.toggle('hidden', first);
   renderProfileForm();
   $('#profile-dlg').showModal();
@@ -1634,6 +1636,11 @@ async function openProfile(first) {
 $('#pf-emoji').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { draft.emoji = b.textContent; renderProfileForm(); } });
 $('#pf-colors').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { draft.color = b.dataset.c; renderProfileForm(); } });
 $('#pf-theme').addEventListener('change', () => { store.set('theme', $('#pf-theme').value); applyLook(); });
+// Sound offset: positive plays this browser's sound earlier (a speaker or headphones that add delay), negative later.
+const soundOffset = () => Number(store.get('soundOffset', 0)) || 0;
+$('#pf-offset').innerHTML = Array.from({ length: 41 }, (_, i) => (i - 20) * 15).reverse()
+  .map((v) => `<option value="${v}">${v > 0 ? `${v} ms earlier` : v < 0 ? `${-v} ms later` : 'None'}</option>`).join('');
+$('#pf-offset').addEventListener('change', () => { store.set('soundOffset', Number($('#pf-offset').value)); drift.reset(performance.now(), false); errEma = null; });
 $('#pf-motion').addEventListener('change', () => { store.set('motion', $('#pf-motion').checked); applyLook(); });
 $('#pf-roll').addEventListener('click', async () => { const s = await suggestName(); if (s) { draft.name = s.name; draft.emoji = s.emoji; $('#pf-name').value = s.name; renderProfileForm(); } });
 $('#profile-form').addEventListener('submit', () => {

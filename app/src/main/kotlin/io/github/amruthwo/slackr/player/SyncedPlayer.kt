@@ -73,6 +73,9 @@ class SyncedPlayer(context: Context, private val party: Party) {
     private var startLatencyMs = Prefs.startLatencyMs.toDouble()
     private var loadedHash: String? = null
     private var errEma: Double? = null
+    /** The last few raw errors: their median, before the average, so one odd reading doesn't move anything. */
+    private val recentErr = ArrayDeque<Double>()
+    private var lastSyncLogAt = 0L
     private var scheduledAnchor: Long? = null
     private var learnStartAtMs: Long? = null
     private var readySentFor: String? = null
@@ -173,7 +176,7 @@ class SyncedPlayer(context: Context, private val party: Party) {
 
         setSpeed(speed) // picks up a new party speed
         val now = party.meshNow() ?: run { if (exo.playWhenReady) exo.pause(); return }
-        val expected = s.positionAt(now)
+        val expected = s.positionAt(now) + Prefs.audioOffsetMs
 
         if (!s.playing) {
             handler.removeCallbacks(startRunnable)
@@ -208,8 +211,12 @@ class SyncedPlayer(context: Context, private val party: Party) {
         }
         if (exo.playbackState != Player.STATE_READY) return
 
-        val err = (exo.currentPosition - expected).toDouble()
-        val ema = errEma?.let { it * 0.7 + err * 0.3 } ?: err
+        val raw = (exo.currentPosition - expected).toDouble()
+        if (errEma == null) recentErr.clear()
+        recentErr.addLast(raw)
+        while (recentErr.size > 7) recentErr.removeFirst()
+        val err = recentErr.sorted()[recentErr.size / 2]
+        val ema = errEma?.let { it * 0.8 + err * 0.2 } ?: err
         errEma = ema
         syncErrorMs = ema
 
@@ -255,6 +262,15 @@ class SyncedPlayer(context: Context, private val party: Party) {
             val f = exo.videoFormat
             _stats.value = Stats(syncErrorMs, speed, exo.playbackState == Player.STATE_BUFFERING, bufferAhead(),
                 drift.seekLatencyMs, startLatencyMs, f?.width ?: 0, f?.height ?: 0, dropped, history.toList())
+        }
+        // Everyone's numbers in the log every 10 s while playing, for looking into sync over adb.
+        if (playing && nowMs - lastSyncLogAt >= 10_000) {
+            lastSyncLogAt = nowMs
+            android.util.Log.i("SyncStats", party.roster.value.joinToString(" | ") { m ->
+                val st = m.stats
+                "${m.profile.name}${if (m.profile.isWeb) " (web)" else ""}: " +
+                    (st?.let { "${"%.0f".format(it.syncErrorMs)} ms, x${"%.3f".format(it.speed)}, rtt ${"%.0f".format(it.clockRttMs)}" } ?: "-")
+            } + " | me: ${"%.0f".format(syncErrorMs)} ms x${"%.3f".format(speed)} offset ${Prefs.audioOffsetMs}")
         }
         if (nowMs - lastStatsAt >= 2_000) {
             lastStatsAt = nowMs

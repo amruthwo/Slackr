@@ -5,7 +5,51 @@ import kotlinx.serialization.Serializable
 
 /** A video in this phone's library: where it is, and the folder it shows in ("" for top level, else e.g. "Movies/Pixar"). */
 @Serializable
-data class LibVideo(val uri: String, val title: String, val folder: String = "", val size: Long = 0, /** Music or a podcast. */ val audio: Boolean = false)
+data class LibVideo(
+    val uri: String,
+    val title: String,
+    val folder: String = "",
+    val size: Long = 0,
+    /** Music or a podcast. */
+    val audio: Boolean = false,
+    /** From a song's tags, read once in the background ([tagged]): for browsing music by artist and album. */
+    val artist: String = "",
+    val album: String = "",
+    val albumArtist: String = "",
+    val track: Int = 0,
+    val disc: Int = 0,
+    val durationMs: Long = 0,
+    val tagged: Boolean = false,
+) {
+    /** Who an album is filed under: its album artist, else the song's artist. */
+    val filedUnder: String get() = albumArtist.ifBlank { artist }.ifBlank { "Unknown artist" }
+    /** Groups an album's songs (and names its cover art), or "" with no album. */
+    val albumKey: String get() = if (album.isBlank()) "" else (filedUnder.lowercase() + "|" + album.lowercase()).trim()
+}
+
+/** Music by artist and album, from the songs' tags. */
+object MusicShelf {
+    data class Album(val key: String, val title: String, val artist: String, val songs: List<LibVideo>)
+    data class Artist(val name: String, val albums: List<Album>, val songs: List<LibVideo>)
+
+    /** Songs in album order: disc, track, then title. */
+    val trackOrder: Comparator<LibVideo> = compareBy<LibVideo>({ it.disc }, { if (it.track > 0) it.track else Int.MAX_VALUE }).thenBy(NaturalOrder) { it.title }
+
+    fun albums(songs: List<LibVideo>): List<Album> = songs.filter { it.albumKey.isNotEmpty() }.groupBy { it.albumKey }
+        .map { (k, s) -> Album(k, s.first().album, s.first().filedUnder, s.sortedWith(trackOrder)) }
+        .sortedWith(compareBy(NaturalOrder) { it.title })
+
+    fun artists(songs: List<LibVideo>): List<Artist> = songs.groupBy { it.filedUnder.lowercase() }
+        .map { (_, s) -> Artist(s.first().filedUnder, albums(s), s.sortedWith(compareBy(NaturalOrder) { it.title })) }
+        .sortedWith(compareBy(NaturalOrder) { it.name.removePrefix("The ").removePrefix("the ") })
+
+    /** Songs matching every word of [query] in their title, artist or album. */
+    fun search(songs: List<LibVideo>, query: String): List<LibVideo> {
+        val words = Folders.fold(query).split(' ').filter { it.isNotEmpty() }
+        return songs.filter { s -> val hay = Folders.fold("${s.title} ${s.artist} ${s.albumArtist} ${s.album}"); words.all { it in hay } }
+            .sortedWith(compareBy(NaturalOrder) { it.title })
+    }
+}
 
 /** "3 videos", "12 tracks" or "3 videos, 12 tracks" (tracks: music and podcasts alike). */
 fun countWords(total: Int, sounds: Int): String {

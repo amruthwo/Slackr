@@ -31,8 +31,8 @@ object PlayKind {
     /** The fewest people each one needs. */
     fun minPlayers(kind: String) = when (kind) { CARDS, SPYFAIL -> 3; BINGEO -> 1; else -> 2 }
 
-    /** Whether it has a spicy deck (for adults), next to the clean one. */
-    fun hasSpicy(kind: String) = kind == BLAMR || kind == RATHR || kind == CARDS
+    /** Whether it has a spicy deck (for adults), next to the clean one. Sketchy's is its hard words. */
+    fun hasSpicy(kind: String) = kind == BLAMR || kind == RATHR || kind == CARDS || kind == SKETCHY
 }
 
 object PlayPhase {
@@ -209,6 +209,8 @@ data class Ink(
     val clear: Boolean = false,
     val by: String = "",
     val full: Boolean = false,
+    /** Take back the last stroke. */
+    val undo: Boolean = false,
 ) : Msg
 
 /** The drawing as it stands, built up from [Ink]. */
@@ -216,6 +218,7 @@ data class InkBoard(val gameId: String = "", val round: Int = 0, val strokes: Li
     fun with(ink: Ink): InkBoard {
         val base = if (ink.gameId != gameId || ink.round != round) InkBoard(ink.gameId, ink.round, version = version) else this
         if (ink.clear) return InkBoard(ink.gameId, ink.round, version = version + 1)
+        if (ink.undo) return base.copy(strokes = base.strokes.dropLast(1), version = version + 1)
         val i = base.strokes.indexOfFirst { it.id == ink.id }
         val strokes = when {
             i < 0 -> base.strokes + ink.copy(full = true)
@@ -242,7 +245,9 @@ class PlayDecks(
     val cards: CardDecks = CardDecks(),
     val bingeo: List<String> = emptyList(),
     val places: List<Place> = emptyList(),
+    /** Sketchy's words: easy ones (fine for kids), and hard ones for grown-ups (the "spicy" deck). */
     val words: List<String> = emptyList(),
+    val hardWords: List<String> = emptyList(),
     val trivia: () -> List<TriviaQuestion> = { emptyList() },
 ) {
     companion object {
@@ -252,7 +257,7 @@ class PlayDecks(
         val bundled: PlayDecks by lazy {
             PlayDecks(load("blamr.json", Prompts()), load("rathr.json", Choices()), load("cards.json", CardDecks()),
                 load("bingeo.json", emptyList()), load("spyfail.json", emptyList()), load("sketchy.json", emptyList()),
-                trivia = { TriviaBank.questions })
+                hardWords = load("sketchy-hard.json", emptyList()), trivia = { TriviaBank.questions })
         }
     }
 }
@@ -304,7 +309,7 @@ class PlayRunner(
             PlayKind.BLAMR -> Blamr(this, d, spicy)
             PlayKind.RATHR -> Rathr(this, d, spicy)
             PlayKind.FIB -> Fib(this, d)
-            PlayKind.SKETCHY -> Sketchy(this, d, drawMs = (seconds ?: 80).coerceIn(30, 180) * 1000L)
+            PlayKind.SKETCHY -> Sketchy(this, d, drawMs = (seconds ?: 80).coerceIn(30, 180) * 1000L, hard = spicy)
             PlayKind.SPYFAIL -> Spyfail(this, d, talkMs = (seconds ?: 300).coerceIn(60, 900) * 1000L)
             PlayKind.CARDS -> Cards(this, d, spicy)
             else -> Bingeo(this, d)
@@ -518,7 +523,8 @@ internal abstract class PlayEngine(protected val r: PlayRunner) {
 
 internal class Blamr(r: PlayRunner, d: PlayDecks, spicy: Boolean) : PlayEngine(r) {
     override val defaultRounds = 10
-    private val deck = ArrayDeque((d.blamr.clean + if (spicy) d.blamr.spicy else emptyList()).shuffled(r.random))
+    // Spicy is the spicy deck first (it used to be mixed in with the clean one, which watered it down), then clean.
+    private val deck = ArrayDeque(if (spicy) d.blamr.spicy.shuffled(r.random) + d.blamr.clean.shuffled(r.random) else d.blamr.clean.shuffled(r.random))
     private val votes = HashMap<String, Int>()
 
     override fun begin() = ask(1)
@@ -826,9 +832,9 @@ internal class Fib(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
 
 // ------------------------------------------------------------------ Sketchy: draw it, guess it
 
-internal class Sketchy(r: PlayRunner, d: PlayDecks, private val drawMs: Long) : PlayEngine(r) {
+internal class Sketchy(r: PlayRunner, d: PlayDecks, private val drawMs: Long, hard: Boolean = false) : PlayEngine(r) {
     override val defaultRounds = 1
-    private val words = ArrayDeque(d.words.shuffled(r.random))
+    private val words = ArrayDeque((if (hard && d.hardWords.isNotEmpty()) d.hardWords else d.words).shuffled(r.random))
     private val order = mutableListOf<String>()
     private var turn = 0
     private var choices: List<String> = emptyList()
@@ -942,7 +948,9 @@ internal class Sketchy(r: PlayRunner, d: PlayDecks, private val drawMs: Long) : 
     }
 
     companion object {
-        private fun clean(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+        /** Lower case, no accents ("deja vu" is "déjà vu"), no leading "the"/"a"/"an", letters and digits only. */
+        private fun clean(s: String) = java.text.Normalizer.normalize(s.lowercase().trim(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").replace(Regex("^(the|an|a)\\s+"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
         fun same(guess: String, word: String): Boolean {
             val g = clean(guess); val w = clean(word)
             return g == w || g == w + "s" || g == w + "es" || g + "s" == w

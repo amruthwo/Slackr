@@ -149,6 +149,7 @@ private fun LinkSheet(url: String, onClose: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
         if (!YtDlp.available) { preview = Preview.Failed("Link downloads are in the full version of Slackr, from GitHub.", null); return@LaunchedEffect }
+        if (!io.github.amruthwo.slackr.Prefs.online.value) { preview = Preview.Failed("Online features are off. Turn them on in Settings, Online, to download from links.", null); return@LaunchedEffect }
         preview = Preview.Loading
         preview = runCatching { YtDlp.info(context, url, 720) }.fold(
             { Preview.Ready(it) },

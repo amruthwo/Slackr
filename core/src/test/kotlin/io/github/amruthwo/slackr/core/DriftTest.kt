@@ -15,6 +15,25 @@ class DriftTest {
         assertEquals(DriftController.Action.SetSpeed(1.0f), d.update(-3.0, 10_100, 100))
     }
 
+    /**
+     * Noise around the threshold doesn't flip the speed: a nudge runs for as long as closing the gap takes (here
+     * 30 ms at 1.5%: 2 s), then normal speed, then a quiet second before another can start.
+     */
+    @Test fun nudgesAreTimedNotTwitchy() {
+        val d = DriftController()
+        var changes = 0
+        var t = 0L
+        fun step(err: Double) { if (d.update(err, 10_000 + t, t) is DriftController.Action.SetSpeed) changes++; t += 50 }
+        step(-30.0)
+        assertEquals(1, changes)
+        repeat(30) { i -> step(if (i % 2 == 0) -22.0 else -9.0) } // wobbling, still behind: holds the nudge
+        assertEquals(1, changes, "no flapping while the nudge runs")
+        repeat(15) { step(-8.0) } // past 2 s: the nudge ends
+        assertEquals(2, changes)
+        repeat(10) { step(if (it % 2 == 0) 18.0 else -18.0) } // the quiet second: nothing new starts
+        assertEquals(2, changes)
+    }
+
     /** A big jump: one seek, and a good landing teaches the seek latency. */
     @Test fun seeksOnceAndLearns() {
         val d = DriftController()

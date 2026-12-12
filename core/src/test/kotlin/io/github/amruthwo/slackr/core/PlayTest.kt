@@ -158,6 +158,19 @@ class PlayTest {
         assertEquals(PlayPhase.OVER, r.state.phase, "out of questions")
     }
 
+    @Test fun sketchyGuessesAndDecks() {
+        assertTrue(Sketchy.same("deja vu", "déjà vu"))
+        assertTrue(Sketchy.same("Writers block", "writer's block"))
+        assertTrue(Sketchy.same("the elephant in the room", "elephant in the room"))
+        assertFalse(Sketchy.same("elephant", "elephant in the room"))
+        val hard = PlayDecks.bundled.hardWords
+        assertTrue(hard.size > 150 && PlayDecks.bundled.words.isNotEmpty() && hard.none { it in PlayDecks.bundled.words })
+        assertTrue(PlayDecks.bundled.blamr.spicy.size >= 100)
+        val r = runner(PlayDecks(words = listOf("cat", "dog", "sun"), hardWords = listOf("jet lag", "hangover", "déjà vu")))
+        assertTrue(r.start("a", "Ana", PlayKind.SKETCHY, 1, "spicy", null))
+        assertTrue(secrets[r.state.lead]!!.words.all { it in setOf("jet lag", "hangover", "déjà vu") }, "Hard: the grown-up words")
+    }
+
     @Test fun fibberishKnowsTheTruth() {
         val q = TriviaQuestion("Music", 1, "Who sang Hey Jude?", "The Beatles", listOf("The Kinks", "The Who"))
         assertTrue(Fib.isTruth("beatles", q))

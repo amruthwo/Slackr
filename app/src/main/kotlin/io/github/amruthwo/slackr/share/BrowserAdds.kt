@@ -58,7 +58,7 @@ class BrowserAdds(private val app: Context) : WebAdds {
         val e = Entry("ask-" + UUID.randomUUID(), by, url, "ask")
         put(e)
         scope.launch {
-            val p = if (YtDlp.available) kotlinx.coroutines.withTimeoutOrNull(12_000) {
+            val p = if (YtDlp.available && Net.blocked(app) == null) kotlinx.coroutines.withTimeoutOrNull(12_000) {
                 runCatching { YtDlp.info(app, url, q.maxHeight.takeIf { it > 0 } ?: 720) }.getOrNull()
             } else null
             p?.title?.let { e.title = it }

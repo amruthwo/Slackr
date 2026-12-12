@@ -705,3 +705,8 @@ body.outside .stage-msg { background: radial-gradient(circle at 50% 35%, #12394a
 .p-fib.bad .p-fib-bad { display: block; }
 #p-done { height: 48px; margin-top: 4px; }
 #p-done:disabled { opacity: .55; }
+
+/* Sketchy: eraser, undo and clear under the colors. */
+.p-tools2 { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+.p-tools2 .pill { flex: 1; max-width: 140px; }
+.p-tools2 .pill.on { background: var(--primary); color: var(--on-primary); }

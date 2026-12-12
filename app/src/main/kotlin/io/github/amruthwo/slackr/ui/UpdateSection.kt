@@ -87,6 +87,7 @@ fun UpdateSection(given: Pair<String, PeerBuild>? = null) {
                 onClick = {
                     busy = true
                     message = "Checking GitHub…"
+                    io.github.amruthwo.slackr.share.Net.blocked(context)?.let { message = it; busy = false; return@OutlinedButton }
                     scope.launch {
                         try {
                             release = Updater.checkGitHub()

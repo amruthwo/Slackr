@@ -79,6 +79,14 @@ during them) there are eight party games, from trivia to drawing to movie bingo.
   folder named Podcasts or Audiobooks) and Playlists.
 - **Saved playlists:** the save button next to Loop and Shuffle in Up next keeps the night's playlist in your Library
   for another party (the files on your phone; the rest are on the phones that added them).
+- **Sound offset:** when everyone plays out loud and one phone or browser sounds a little behind (Bluetooth speakers
+  add their own delay, which nothing can measure), move it earlier by ear in Settings (in a browser, in your profile).
+- **Music library:** browse your music by album (a grid of cover art), artist or song, or by folder, and search by
+  title, artist or album. Song info and art are read from the files once, in the background.
+- **Podcasts:** find shows (search by Apple Podcasts), subscribe, and download episodes straight from each show's own
+  feed into the Library and Up next. Episodes land in Podcasts/Slackr on the phone.
+- **Online settings:** parties never need the internet. Settings, Online turns off everything that does (podcasts,
+  link downloads, update checks), and downloads stay on Wi-Fi unless you allow mobile data.
 - **Resize the video:** drag the handle between the video and the panel, on Android and in browsers, in portrait and
   landscape. Double-click it in a browser to go back to the usual size.
 - **Storage settings:** where downloads go (folders under Movies, Music, Podcasts or Download), how big the cache of
@@ -114,7 +122,8 @@ can join later from Games. The games fit under the video without scrolling where
   for the truth, and for everyone your fake fools. A fake that's really the answer, or one letter off it, is caught.
   The game's length is the number of rounds.
 - **Sketchy**: take turns drawing a word while everyone else guesses; letters show as time runs out, and quicker
-  guesses score more.
+  guesses score more. Colors, three sizes, an eraser, Undo and Clear. Easy words (fine for kids) or hard ones
+  (jet lag, imposter syndrome, the elephant in the room).
 - **Spyfail** (3+ people): everyone is told the place except the spy. Ask each other questions, call a vote, and
   catch the spy before they work out where you are.
 - **Crimes Against Productivity** (3+ people): fill in the blank with the funniest card in your hand; a judge picks

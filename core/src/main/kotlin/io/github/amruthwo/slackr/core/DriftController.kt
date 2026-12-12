@@ -36,6 +36,8 @@ class DriftController(
     private val stormWindowMs: Long = 20_000,
     /** Then hold normal speed and seek only beyond [giveUpSeekingMs] for this long (doubling each time it happens again). */
     private val calmMs: Long = 60_000,
+    /** After a nudge ends, wait this long before starting another (measurements settle after a speed change). */
+    private val quietMs: Long = 1_000,
 ) {
     sealed interface Action {
         data class SetSpeed(val speed: Float) : Action
@@ -52,6 +54,9 @@ class DriftController(
     private var direction = 0 // -1 slowing down, +1 speeding up, 0 normal
     private var fast = false
     private var currentSpeed = 1.0f
+    /** A nudge runs until this, just long enough to close the gap it started on; then back to normal speed. */
+    private var nudgeUntilMs = Long.MIN_VALUE / 2
+    private var quietUntilMs = Long.MIN_VALUE / 2
     private var lastSeekAtMs = Long.MIN_VALUE / 2
     private var pendingSeekLearn = false
     /** Seeks in a row that still left us more than [seekThresholdMs] off: this file doesn't seek accurately here. */
@@ -118,21 +123,24 @@ class DriftController(
             return Action.Seek(expectedMs + seekLatencyMs.toLong())
         }
 
+        // Timed nudges. Changing speed every time the measured error wobbles across a threshold made the speed flip
+        // several times a second (seen on a Galaxy S24 playing music), and every change disturbs the sound a little.
+        // So a nudge picks a rate and holds it for just as long as closing the gap takes, then stops, then waits.
         val wanted = if (errorMs > 0) -1 else 1 // ahead -> slow down
+        fun rate() = when { mag > seekThresholdMs -> catchUpDelta; fast -> fastDelta; else -> gentleDelta }
+        fun aim() { nudgeUntilMs = nowMs + (mag / rate()).toLong().coerceIn(300, 10_000) }
         if (direction == 0) {
-            if (mag > engageMs) { direction = wanted; fast = mag > fastEnterMs }
-        } else if (mag < deadbandMs || wanted != direction) {
-            // Close enough, or overshot: back to normal speed.
+            if (nowMs >= quietUntilMs && mag > engageMs) { direction = wanted; fast = mag > fastEnterMs; aim() }
+        } else if (mag < deadbandMs || nowMs >= nudgeUntilMs || (wanted != direction && mag > engageMs)) {
+            // Close enough, done, or overshot: back to normal speed, and let it settle before judging again.
             direction = 0
             fast = false
-        } else if (fast && mag < fastExitMs) {
-            fast = false
+            quietUntilMs = nowMs + quietMs
         } else if (!fast && mag > fastEnterMs) {
-            fast = true
+            fast = true; aim()
         }
 
-        val delta = when { mag > seekThresholdMs -> catchUpDelta; fast -> fastDelta; else -> gentleDelta }
-        val target = if (direction == 0) 1.0f else (1.0 + direction * delta).toFloat()
+        val target = if (direction == 0) 1.0f else (1.0 + direction * rate()).toFloat()
         return if (target != currentSpeed) {
             currentSpeed = target
             Action.SetSpeed(target)
@@ -141,6 +149,8 @@ class DriftController(
 
     /** Call when playback is (re)started or the media changes, so stale correction state is dropped. */
     fun reset(nowMs: Long, settle: Boolean = true) {
+        nudgeUntilMs = Long.MIN_VALUE / 2
+        quietUntilMs = Long.MIN_VALUE / 2
         direction = 0
         fast = false
         currentSpeed = 1.0f

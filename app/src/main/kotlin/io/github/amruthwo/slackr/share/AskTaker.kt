@@ -19,7 +19,7 @@ import java.util.UUID
  */
 object AskTaker {
     /** Whether this phone can take requests on (the full build). */
-    val canTake get() = YtDlp.available
+    val canTake get() = YtDlp.available && io.github.amruthwo.slackr.Prefs.online.value
 
     suspend fun run(app: Context, p: Party): Unit = coroutineScope {
         val started = mutableMapOf<String, UUID>()

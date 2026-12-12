@@ -160,6 +160,17 @@ try:
             time.sleep(0.4)
             ok(b.js("Play.board().strokes.length") == 1 and b.js("Play.board().strokes[0].pts.length") >= 40, "the stroke is on my canvas")
             b.screenshot(shot + "-sketchy-draw.png")
+            # The eraser draws in white; Undo takes the last stroke back.
+            b.js("document.querySelector('#p-eraser').click()")
+            b.js("""(() => { const c = document.querySelector('#p-canvas'); const r = c.getBoundingClientRect();
+              const ev = (t, x, y) => c.dispatchEvent(new PointerEvent(t, { clientX: r.left + x * r.width, clientY: r.top + y * r.height, pointerId: 1, bubbles: true }));
+              ev('pointerdown', .3, .3); for (let i = 1; i <= 5; i++) ev('pointermove', .3 + i * .05, .3); ev('pointerup', .6, .3); })()""")
+            time.sleep(0.4)
+            ok(b.js("Play.board().strokes.length") == 2 and b.js("Play.board().strokes[1].color") == 7, "the eraser draws in white")
+            b.js("document.querySelector('#p-undo').click()"); time.sleep(0.4)
+            ok(b.js("Play.board().strokes.length") == 1, "Undo takes it back")
+            b.js("document.querySelector('[data-pink=\"2\"]').click()")
+            ok(not b.js("document.querySelector('#p-eraser').classList.contains('on')"), "picking a color puts the eraser down")
             as_("host", action="GUESS", text="banana")
             as_("host", action="GUESS", text=word); as_("okapi", action="GUESS", text=word)
         else:

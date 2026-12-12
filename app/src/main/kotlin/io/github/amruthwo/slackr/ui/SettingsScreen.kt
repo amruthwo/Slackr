@@ -130,6 +130,22 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                         }
                         androidx.compose.material3.Switch(pipOn, onCheckedChange = Prefs::setPip, thumbContent = { SwitchMark(pipOn) })
                     }
+                    // Speakers and headphones add their own delay, which nothing here can measure: tune it by ear.
+                    var offset by remember { mutableStateOf(Prefs.audioOffsetMs) }
+                    Column(Modifier.padding(top = 12.dp)) {
+                        Text("Sound offset", style = MaterialTheme.typography.bodyLarge)
+                        Text("If this phone sounds a little behind the others when everyone plays out loud, move it earlier " +
+                            "(Bluetooth speakers often need 100 ms or more). Later if it's ahead.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                            fun set(v: Int) { offset = v.coerceIn(-300, 300); Prefs.audioOffsetMs = offset }
+                            OutlinedButton(onClick = { set(offset - 10) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(44.dp)) { FitText("Later") }
+                            Text(when { offset > 0 -> "$offset ms earlier"; offset < 0 -> "${-offset} ms later"; else -> "None" },
+                                style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1.2f))
+                            OutlinedButton(onClick = { set(offset + 10) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(44.dp)) { FitText("Earlier") }
+                        }
+                        if (offset != 0) androidx.compose.material3.TextButton(onClick = { offset = 0; Prefs.audioOffsetMs = 0 }) { Text("Reset") }
+                    }
                     val calm by Prefs.reduceMotion.collectAsState()
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                         Column(Modifier.weight(1f)) {
@@ -141,6 +157,7 @@ fun SettingsScreen(profile: Profile, onBack: () -> Unit, onEditProfile: () -> Un
                     }
                 }
             },
+            { TileCard("Online") { OnlineSettings() } },
             { TileCard("Storage") { StorageSettings() } },
             // Full build: yt-dlp, which sites change often, and the sign-ins some sites need.
             *(if (io.github.amruthwo.slackr.BuildConfig.LINK_DOWNLOADS) arrayOf<@Composable () -> Unit>({ TileCard("Downloads") { DownloadSettings() } }) else emptyArray()),
@@ -210,6 +227,7 @@ private fun DownloadSettings() {
             Text(note ?: version?.let { "Version $it" } ?: io.github.amruthwo.slackr.share.YtDlp.lastError?.let { "Couldn't start: $it" } ?: "Getting ready…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         androidx.compose.material3.OutlinedButton(enabled = !updating, onClick = {
+            io.github.amruthwo.slackr.share.Net.blocked(context)?.let { note = it; return@OutlinedButton }
             updating = true; note = "Checking…"
             scope.launch {
                 note = runCatching { io.github.amruthwo.slackr.share.YtDlp.update(context) }.fold(
@@ -313,5 +331,30 @@ private fun StorageSettings() {
             text = { Text("Frees ${S.gb(used)}. Anything needed again is fetched from the phone that has it.") },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { ask = false; S.clear(context); tick++; note = "Cleared." }) { Text("Clear") } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = false }) { Text("Cancel") } })
+    }
+}
+
+/** Online features (and whether they may use mobile data). Parties never need the internet. */
+@Composable
+private fun OnlineSettings() {
+    val online by Prefs.online.collectAsState()
+    val mobile by Prefs.mobileData.collectAsState()
+    Text("Watch parties never need the internet: they run on your Wi-Fi or the host's hotspot. These are for what goes online.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Online features", style = MaterialTheme.typography.bodyLarge)
+            Text("Podcasts (search goes to Apple Podcasts; episodes come from each show), downloads from links, and checking GitHub and yt-dlp for updates.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(online, onCheckedChange = Prefs::setOnline, thumbContent = { SwitchMark(online) })
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Use mobile data", style = MaterialTheme.typography.bodyLarge, color = if (online) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (mobile) "Online features work on mobile data too." else "Wi-Fi only: downloads wait for Wi-Fi.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(mobile, onCheckedChange = Prefs::setMobileData, enabled = online, thumbContent = { SwitchMark(mobile) })
     }
 }

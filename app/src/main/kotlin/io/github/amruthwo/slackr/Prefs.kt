@@ -21,6 +21,8 @@ object Prefs {
         _showStats.value = sp.getBoolean("showStats", false)
         _showBursts.value = sp.getBoolean("showBursts", true)
         _pip.value = sp.getBoolean("pip", true)
+        _online.value = sp.getBoolean("online", true)
+        _mobileData.value = sp.getBoolean("mobileData", false)
         _reduceMotion.value = sp.getBoolean("reduceMotion", false)
     }
 
@@ -58,6 +60,14 @@ object Prefs {
         set(v) = sp.edit { putString("photoHash", v) }
 
     /** Learned delay between play() and sound, ms (SyncedPlayer). */
+    /**
+     * Sound offset, ms: positive plays this phone's sound earlier (for a speaker or headphones that add delay, which
+     * no measurement here can see), negative later. Set by ear in Settings.
+     */
+    var audioOffsetMs: Int
+        get() = sp.getInt("audioOffsetMs", 0)
+        set(v) = sp.edit { putInt("audioOffsetMs", v.coerceIn(-300, 300)) }
+
     var startLatencyMs: Float
         get() = sp.getFloat("startLatencyMs", 80f)
         set(v) = sp.edit { putFloat("startLatencyMs", v) }
@@ -84,6 +94,16 @@ object Prefs {
     }
 
     /** Keep watching in a small window when you leave the app mid-video (picture-in-picture). */
+    /** Online features (downloads from links, podcasts, update checks); parties never need the internet. */
+    private val _online = MutableStateFlow(true)
+    val online: StateFlow<Boolean> = _online
+    fun setOnline(on: Boolean) { sp.edit { putBoolean("online", on) }; _online.value = on }
+
+    /** Whether online features may use mobile data (off: Wi-Fi only, and downloads wait for it). */
+    private val _mobileData = MutableStateFlow(false)
+    val mobileData: StateFlow<Boolean> = _mobileData
+    fun setMobileData(on: Boolean) { sp.edit { putBoolean("mobileData", on) }; _mobileData.value = on }
+
     private val _pip = MutableStateFlow(true)
     val pip: StateFlow<Boolean> = _pip
     fun setPip(on: Boolean) {

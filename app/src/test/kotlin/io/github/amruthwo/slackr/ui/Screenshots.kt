@@ -389,6 +389,27 @@ class Screenshots {
         shot("16p-playlists") { PlaylistsPreview() }
     }
 
+    @Test fun musicLibrary() {
+        fun song(t: String, artist: String, album: String, n: Int) = io.github.amruthwo.slackr.core.LibVideo("content://m/$t", t, "Music", 4_000_000, audio = true,
+            artist = artist, album = album, track = n, durationMs = 180_000L + n * 7_000, tagged = true)
+        io.github.amruthwo.slackr.party.Library.showForScreenshots(io.github.amruthwo.slackr.core.LibraryState(videos = listOf(
+            song("Morning Standup", "The Synergies", "Circle Back", 1), song("Per My Last Email", "The Synergies", "Circle Back", 2),
+            song("Take It Offline", "The Synergies", "Circle Back", 3), song("Blue Sky Thinking", "Quarterly", "Low-Hanging Fruit", 1),
+            song("Deep Dive", "Quarterly", "Low-Hanging Fruit", 2), song("Bandwidth", "Mint Okapi", "Out of Office", 1),
+            song("Ping Me", "Mint Okapi", "Out of Office", 2), song("Synergy", "Llama Keynote", "Value Add", 1),
+        )))
+        shot("16m-music") { LibraryTab(rememberQueueAdder(), startSection = 1) }
+    }
+
+    @Test fun podcasts() {
+        io.github.amruthwo.slackr.party.Library.showForScreenshots(io.github.amruthwo.slackr.core.LibraryState())
+        io.github.amruthwo.slackr.share.Podcasts.showForScreenshots(listOf(
+            io.github.amruthwo.slackr.core.PodcastShow("https://example.com/a", "Circle Back", "The Synergies"),
+            io.github.amruthwo.slackr.core.PodcastShow("https://example.com/b", "Llama Talk", "Spicy Walrus"),
+        ), emptyMap())
+        shot("16q-podcasts") { LibraryTab(rememberQueueAdder(), startSection = 2) }
+    }
+
     /** The Library opened on its Playlists section. */
     @Composable private fun PlaylistsPreview() = LibraryTab(rememberQueueAdder(), startSection = 3)
 

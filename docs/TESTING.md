@@ -366,3 +366,31 @@ On devices
   through all three; writing the real answer (or a letter off) is refused.
 - [ ] Library: Videos, Music, Podcasts and Playlists at the bottom; a folder named Podcasts lands under Podcasts.
 - [ ] Up next, save: name it, Save; it's in Library, Playlists; in another party, + adds it all. Hold to delete.
+
+## v0.1.8: sync, Sketchy, playlists
+
+Automated
+- `DriftTest.nudgesAreTimedNotTwitchy`: a nudge holds its speed for as long as closing the gap takes, wobbling
+  readings don't flip it, and a quiet second follows before the next.
+- `PlayTest.sketchyGuessesAndDecks`: guesses ignore accents, apostrophes and a leading "the"; Hard deals the
+  grown-up words; the Blamr spicy deck is there.
+- `tools/webtest/play_test.py`: the eraser draws in white, Undo takes the last stroke back.
+- `PodcastTest`: Apple's search results (shows without a feed skipped), a feed's show, art, and sound-only episodes
+  newest first, durations, file names.
+- `MusicShelfTest`: albums in disc and track order, compilations as one album, artists, search.
+
+On devices
+- [ ] Music with every phone on its speaker: the speed changes rarely (logcat `CCodecConfig ... operating-rate`
+  should change every few seconds at most, not several times a second). `adb logcat -s SyncStats` shows everyone's
+  numbers every 10 s.
+- [ ] Settings, Sound offset on a phone that sounds behind: Earlier until it lines up. Same in a browser's profile.
+- [ ] Save a playlist, empty Up next, add the playlist: every item arrives (only the first did). Same for a folder.
+- [ ] Sketchy on Android: each color stays its color; the canvas doesn't move while drawing; Eraser and Undo work;
+  the header shows "Turn 2 of 6". Hard words in the lobby.
+- [ ] Blamr, Spicy: the spicy prompts come first.
+- [ ] Music: Library, Music shows Albums with cover art after "Reading song info" finishes; Artists, Songs and
+  Folders work; an album's Add all queues it in track order.
+- [ ] Podcasts: Find podcasts, search, open a show, Subscribe; download an episode (notification with progress); it
+  appears under the Podcasts section and, in a party, in Up next.
+- [ ] Settings, Online: off hides podcast search and blocks link downloads and update checks with a reason. Mobile
+  data off: a download on mobile data waits until Wi-Fi.

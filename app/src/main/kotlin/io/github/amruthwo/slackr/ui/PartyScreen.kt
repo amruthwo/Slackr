@@ -1028,11 +1028,20 @@ internal class QueueAdder(private val context: Context, private val scope: kotli
     }
 }
 
+/**
+ * One adder for the whole app. It used to belong to the panel, but adding to an empty party starts playback, which
+ * lays the screen out afresh: the panel (and the job adding the rest of a playlist or folder) went with it, so only
+ * the first file arrived.
+ */
+private var sharedAdder: QueueAdder? = null
+
 @Composable
 internal fun rememberQueueAdder(): QueueAdder {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    return remember { QueueAdder(context, scope) }
+    val context = LocalContext.current.applicationContext
+    return remember {
+        sharedAdder ?: QueueAdder(context, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main))
+            .also { sharedAdder = it }
+    }
 }
 
 @Composable

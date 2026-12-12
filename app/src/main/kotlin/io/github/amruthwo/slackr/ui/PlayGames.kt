@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.amruthwo.slackr.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -121,7 +123,7 @@ private val INFO: Map<String, GameInfo> = linkedMapOf(
         listOf(Triple("1 round", 1, null), Triple("2 rounds", 2, null), Triple("3 rounds", 3, null))),
     PlayKind.SKETCHY to GameInfo("Sketch", "y", BrandColors.Blue, BrandColors.Green, BrandColors.Blue, Pose.WAVE, 2,
         "Take turns drawing a word while everyone else guesses. Quicker guesses score more.",
-        listOf(Triple("Quick", 1, 60), Triple("Standard", 1, 80), Triple("Long", 2, 80))) { "${it.first} · ${it.second}× each" },
+        listOf(Triple("Quick", 1, 60), Triple("Standard", 1, 80), Triple("Long", 2, 80)), listOf("Easy", "Hard")) { "${it.first} · ${it.second}× each" },
     PlayKind.SPYFAIL to GameInfo("Spy", "fail", BrandColors.Red, BrandColors.Blue, BrandColors.Red, Pose.SMUG, 3,
         "Everyone knows the place except the spy. Ask each other questions, out loud or in chat, and catch the spy before they work it out.",
         listOf(Triple("Quick", 3, 180), Triple("Standard", 4, 300), Triple("Long", 6, 420))) { "${it.first} · ${it.second}× ${(it.third ?: 0) / 60} min" },
@@ -376,7 +378,7 @@ private fun PlayHeader(c: PlayCtx) {
         PlayKind.CARDS -> when (p.phase) { PlayPhase.PLAY -> if (p.lead == c.me) "You're the judge" else "${c.nameOf(p.lead)} judges"; PlayPhase.JUDGE -> "Judging"; else -> "The winner" }
         else -> "Watch and mark"
     }
-    val turn = if (p.phase == PlayPhase.JOIN) "" else when (p.kind) { PlayKind.BINGEO -> ""; PlayKind.SKETCHY -> "Turn ${p.round} · "; else -> "Round ${p.round} of ${p.rounds} · " }
+    val turn = if (p.phase == PlayPhase.JOIN) "" else when (p.kind) { PlayKind.BINGEO -> ""; PlayKind.SKETCHY -> "Turn ${p.round} of ${p.rounds * p.players.size.coerceAtLeast(1)} · "; else -> "Round ${p.round} of ${p.rounds} · " }
     val secs = (left + 999) / 1000
     Column {
         if (!c.compact) GameLogo(g.a, g.b, g.ca, g.cb, c.font, 22.sp)
@@ -654,7 +656,8 @@ private fun Sketchy(c: PlayCtx) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DrawingCanvas(c, board, drawing = artist && p.phase == PlayPhase.DRAW, color = color, width = WIDTHS[width]) }
     if (artist && p.phase == PlayPhase.DRAW) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            INK.forEachIndexed { i, col ->
+            // The colors; white is the eraser, below.
+            INK.dropLast(1).forEachIndexed { i, col ->
                 Box(Modifier.size(30.dp).clip(CircleShape).background(col).border(if (i == color) 3.dp else 1.dp,
                     if (i == color) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, CircleShape)
                     .clickable { color = i })
@@ -667,7 +670,15 @@ private fun Sketchy(c: PlayCtx) {
                     Box(Modifier.size((4 + i * 5).dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
                 }
             }
-            OutlinedButton(onClick = { c.party.draw(Ink(p.gameId, p.round, clear = true)) }) { Text("Clear") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val eraser = color == INK.lastIndex
+            val tool = Modifier.weight(1f).height(44.dp)
+            if (eraser) Button(onClick = { color = 0 }, shapes = ButtonDefaults.shapes(), modifier = tool) { FitText("Eraser") }
+            else OutlinedButton(onClick = { color = INK.lastIndex }, shapes = ButtonDefaults.shapes(), modifier = tool) { FitText("Eraser") }
+            OutlinedButton(onClick = { c.buzz.tap(); c.party.draw(Ink(p.gameId, p.round, undo = true)) }, enabled = board.strokes.isNotEmpty(),
+                shapes = ButtonDefaults.shapes(), modifier = tool) { FitText("Undo") }
+            OutlinedButton(onClick = { c.party.draw(Ink(p.gameId, p.round, clear = true)) }, shapes = ButtonDefaults.shapes(), modifier = tool) { FitText("Clear") }
         }
     } else if (p.phase == PlayPhase.DRAW) {
         TextEntry(if (c.acted()) "You got it!" else "Your guess", "Guess", !c.acted()) { c.cmd(PlayCmd(PlayAction.GUESS, text = it)) }
@@ -704,12 +715,17 @@ private fun DrawingCanvas(c: PlayCtx, board: InkBoard, drawing: Boolean, color: 
     var strokeId by remember { mutableIntStateOf(0) }
     var current by remember { mutableIntStateOf(-1) }
     var size by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
+    // The gesture below is set up once a turn: it reads the color, width and strokes as they are now, not as they were
+    // then (it used to send every stroke in the first color, black, after showing it in the right one).
+    val colorNow by androidx.compose.runtime.rememberUpdatedState(color)
+    val widthNow by androidx.compose.runtime.rememberUpdatedState(width)
     fun flush() {
         if (current < 0 || pending.isEmpty()) return
-        c.party.draw(Ink(p.gameId, p.round, current, color, width, pending.toList()))
+        c.party.draw(Ink(p.gameId, p.round, current, colorNow, widthNow, pending.toList()))
         pending.clear()
     }
     LaunchedEffect(drawing) { while (drawing) { delay(60); flush() } }
+    val flushNow by androidx.compose.runtime.rememberUpdatedState(::flush)
     fun pt(o: Offset) = listOf((o.x / size.width * 1000).toInt().coerceIn(0, 1000), (o.y / size.height * 1000).toInt().coerceIn(0, 1000))
     val strokes = if (board.gameId == p.gameId && board.round == p.round) board.strokes else emptyList()
     // Square, as big as fits: the width, or the height left under the header, word and guess box.
@@ -717,19 +733,26 @@ private fun DrawingCanvas(c: PlayCtx, board: InkBoard, drawing: Boolean, color: 
         .clip(RoundedCornerShape(16.dp)).background(Color.White)
         .border(2.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
         .then(if (!drawing) Modifier else Modifier.pointerInput(p.round) {
-            detectDragGestures(
-                onDragStart = { o ->
-                    strokeId = maxOf(strokeId, strokes.maxOfOrNull { it.id } ?: 0) + 1
-                    current = strokeId; pending.clear(); pending += pt(o)
-                },
-                onDrag = { change, _ -> pending += pt(change.position) },
-                onDragEnd = { flush(); current = -1 },
-                onDragCancel = { flush(); current = -1 },
-            )
-        }.pointerInput(p.round) {
-            detectTapGestures { o ->
-                strokeId = maxOf(strokeId, strokes.maxOfOrNull { it.id } ?: 0) + 1
-                c.party.draw(Ink(p.gameId, p.round, strokeId, color, width, pt(o)))
+            // Every touch on the canvas is drawing, from the first moment: claimed at once, so the page under it
+            // doesn't scroll (and move the canvas) while you draw. A touch that doesn't move is a dot.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                strokeId = maxOf(strokeId, c.party.ink.value.strokes.maxOfOrNull { it.id } ?: 0) + 1
+                current = strokeId; pending.clear(); pending += pt(down.position)
+                var moved = false
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) { ch.consume(); break }
+                    if (ch.position != ch.previousPosition) { pending += pt(ch.position); moved = true }
+                    ch.consume()
+                }
+                if (!moved) {
+                    c.party.draw(Ink(p.gameId, p.round, strokeId, colorNow, widthNow, pending.take(2)))
+                    pending.clear()
+                } else flushNow()
+                current = -1
             }
         })) {
         Canvas(Modifier.fillMaxSize()) {

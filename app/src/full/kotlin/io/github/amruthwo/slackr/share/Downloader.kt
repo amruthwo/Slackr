@@ -233,6 +233,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val req = OneTimeWorkRequestBuilder<DownloadWorker>()
                 .setInputData(workDataOf(KEY_URL to url, KEY_TITLE to (title ?: url), KEY_QUALITY to quality.name, KEY_TO_PARTY to toParty, KEY_FOR to forNodeId))
                 .addTag(Downloads.TAG)
+                .setConstraints(Net.constraints()) // waits for Wi-Fi unless mobile data is allowed
                 .addTag("title:" + (title ?: url).take(120))
                 .apply { if (quality.audio) addTag("audio") }
                 .build()

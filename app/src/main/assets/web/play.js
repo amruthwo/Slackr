@@ -29,7 +29,7 @@ const Play = (() => {
       lengths: [['1 round', 1], ['2 rounds', 2], ['3 rounds', 3]] },
     sketchy: { title: ['Sketch', 'y'], c: ['#36c5f0', '#2eb67d'], pose: 'WAVE', cast: 'BLUE', min: 2,
       about: 'Take turns drawing a word while everyone else guesses. Quicker guesses score more.',
-      lengths: [['Quick', 1, 60], ['Standard', 1, 80], ['Long', 2, 80]], lengthLabel: (l) => `${l[0]} · ${l[1]}× each` },
+      lengths: [['Quick', 1, 60], ['Standard', 1, 80], ['Long', 2, 80]], spicy: ['Easy', 'Hard'], lengthLabel: (l) => `${l[0]} · ${l[1]}× each` },
     spyfail: { title: ['Spy', 'fail'], c: ['#e01e5a', '#36c5f0'], pose: 'SMUG', cast: 'RED', min: 3,
       about: 'Everyone knows the place except the spy. Ask each other questions, out loud or in chat, and catch the spy before they work it out.',
       lengths: [['Quick', 3, 180], ['Standard', 4, 300], ['Long', 6, 420]], lengthLabel: (l) => `${l[0]} · ${l[1]}× ${l[2] / 60} min` },
@@ -106,6 +106,7 @@ const Play = (() => {
   function addInk(m) {
     if (m.gameId !== board.gameId || m.round !== board.round) board = { gameId: m.gameId, round: m.round, strokes: [] };
     if (m.clear) board.strokes = [];
+    else if (m.undo) board.strokes.pop();
     else {
       const s = board.strokes.find((x) => x.id === m.id);
       if (!s) board.strokes.push({ id: m.id, color: m.color, width: m.width, pts: [...m.pts] });
@@ -153,7 +154,7 @@ const Play = (() => {
       bingeo: { PLAY: 'Watch and mark' },
     }[p.kind] || {};
     if (p.phase === 'JOIN') phaseText.JOIN = 'Who\'s playing?';
-    const turn = p.phase === 'JOIN' || p.kind === 'bingeo' ? '' : p.kind === 'sketchy' ? `Turn ${p.round} · ` : `Round ${p.round} of ${p.rounds} · `;
+    const turn = p.phase === 'JOIN' || p.kind === 'bingeo' ? '' : p.kind === 'sketchy' ? `Turn ${p.round} of ${p.rounds * Math.max(1, (p.players || []).length)} · ` : `Round ${p.round} of ${p.rounds} · `;
     return `<div class="td-top">${logo(p.kind)}
       <div class="td-meta"><span>${turn}${phaseText[p.phase] || ''}</span><b id="p-left"></b></div>
       ${p.phaseMs ? `<svg id="p-wave" class="g-squiggle ${p.phase === 'REVEAL' ? '' : 'question'}" viewBox="0 0 300 16" preserveAspectRatio="none"><path d=""/></svg>` : ''}</div>`;
@@ -240,9 +241,10 @@ const Play = (() => {
     h += `<div class="p-hint">${word ? `<b>${esc(word)}</b>` : `<span class="p-mask">${esc(p.hint || '')}</span>`}</div>
       <div class="p-canvas-wrap"><canvas id="p-canvas"></canvas></div>`;
     if (me && p.phase === 'DRAW') {
-      h += `<div class="p-tools">${INK.map((c, i) => `<button class="p-ink${i === (opts.ink || 0) ? ' on' : ''}" data-pink="${i}" style="--c:${c}" aria-label="Colour"></button>`).join('')}
+      h += `<div class="p-tools">${INK.slice(0, -1).map((c, i) => `<button class="p-ink${i === (opts.ink || 0) ? ' on' : ''}" data-pink="${i}" style="--c:${c}" aria-label="Colour"></button>`).join('')}
         <span class="p-sep"></span>${WIDTHS.map((w, i) => `<button class="p-width${i === (opts.width ?? 1) ? ' on' : ''}" data-pwidth="${i}" aria-label="Size"><i style="--w:${4 + i * 5}px"></i></button>`).join('')}
-        <button class="pill" id="p-clear">Clear</button></div>`;
+        </div><div class="p-tools2"><button class="pill${opts.ink === INK.length - 1 ? ' on' : ''}" id="p-eraser">Eraser</button>
+        <button class="pill" id="p-undo">Undo</button><button class="pill" id="p-clear">Clear</button></div>`;
     } else if (p.phase === 'DRAW') {
       h += `<form class="p-write" id="p-guess"><input id="p-guess-text" maxlength="40" autocomplete="off" placeholder="Your guess"><button class="primary" type="submit">Guess</button></form>`;
     }
@@ -638,7 +640,14 @@ const Play = (() => {
       if (p.phase === 'TALK' && !confirm(`Guess "${p.list[+d.pplace]}"? If you're wrong, the spy loses.`)) return;
       cmd({ action: 'GUESS', pick: +d.pplace }); return;
     }
-    if (d.pink != null) { opts.ink = +d.pink; el().querySelectorAll('[data-pink]').forEach((b) => b.classList.toggle('on', b === t)); return; }
+    if (d.pink != null) { opts.ink = +d.pink; el().querySelectorAll('[data-pink]').forEach((b) => b.classList.toggle('on', b === t)); $('#p-eraser').classList.remove('on'); return; }
+    if (t.id === 'p-eraser') {
+      const on = opts.ink !== INK.length - 1;
+      opts.ink = on ? INK.length - 1 : 0; t.classList.toggle('on', on);
+      el().querySelectorAll('[data-pink]').forEach((b) => b.classList.toggle('on', +b.dataset.pink === opts.ink));
+      return;
+    }
+    if (t.id === 'p-undo') { addInk({ gameId: p.gameId, round: p.round, undo: true }); send({ t: 'ink', gameId: p.gameId, round: p.round, undo: true }); buzz(10); return; }
     if (d.pwidth != null) { opts.width = +d.pwidth; el().querySelectorAll('[data-pwidth]').forEach((b) => b.classList.toggle('on', b === t)); return; }
     if (t.id === 'p-clear') { addInk({ gameId: p.gameId, round: p.round, clear: true }); send({ t: 'ink', gameId: p.gameId, round: p.round, clear: true }); return; }
   });

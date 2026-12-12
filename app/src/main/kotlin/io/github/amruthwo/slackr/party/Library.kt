@@ -69,18 +69,20 @@ object Library {
             added = new.size
             st.copy(roots = if (existing == null) st.roots + LibRoot(tree.toString(), name) else st.roots, videos = st.videos + new)
         }
+        MusicTags.start(context)
         added
     }
 
-    /** Adds single videos, at the top level. */
-    suspend fun addVideos(context: Context, uris: List<Uri>) = withContext(Dispatchers.IO) {
+    /** Adds single videos, at the top level (or in [folder], as podcast episodes are: "Podcasts/<show>"). */
+    suspend fun addVideos(context: Context, uris: List<Uri>, folder: String = "") = withContext(Dispatchers.IO) {
         val new = uris.map { u ->
             LocalMedia.keepAccess(context, u)
             val (name, size) = nameAndSize(context, u)
             val audio = context.contentResolver.getType(u)?.startsWith("audio/") == true || name.substringAfterLast('.').lowercase() in audioExtensions
-            LibVideo(u.toString(), name.substringBeforeLast('.'), "", size, audio)
+            LibVideo(u.toString(), name.substringBeforeLast('.'), folder, size, audio)
         }
         update { st -> val known = st.videos.map { it.uri }.toSet(); st.copy(videos = st.videos + new.filter { it.uri !in known }) }
+        MusicTags.start(context)
     }
 
     /** Rescans every added folder: picks up new videos and drops ones that are gone. Returns how many were new. */
@@ -97,6 +99,7 @@ object Library {
                 st.copy(videos = keep + new)
             }
         }
+        MusicTags.start(context)
         added
     }
 
@@ -106,6 +109,9 @@ object Library {
         root?.let { r -> runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(r.treeUri), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
         update { st -> st.copy(roots = st.roots.filter { it.name != name }, videos = st.videos.filter { !Folders.isInside(it.folder, name) }) }
     }
+
+    /** Songs' tags as read by [MusicTags]. */
+    fun setTags(read: Map<String, LibVideo>) = update { st -> st.copy(videos = st.videos.map { read[it.uri]?.copy(folder = it.folder) ?: it }) }
 
     fun removeVideo(uri: String) = update { st -> st.copy(videos = st.videos.filter { it.uri != uri }) }
 

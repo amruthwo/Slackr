@@ -30,18 +30,19 @@ object Saved {
     val audioRoots = listOf("Music", "Podcasts", "Audiobooks", "Download")
 
     /** Copies [input] into the video or sound folder as [name] and returns its address there. */
-    suspend fun store(context: Context, name: String, mime: String, input: InputStream, expectedBytes: Long = -1): Uri = withContext(Dispatchers.IO) {
+    suspend fun store(context: Context, name: String, mime: String, input: InputStream, expectedBytes: Long = -1,
+                      /** Somewhere else than the usual folder (podcasts go in Podcasts/Slackr/<show>). */ into: String? = null): Uri = withContext(Dispatchers.IO) {
         val audio = mime.startsWith("audio/")
         val collection = if (audio) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(audio) + "/")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, (into ?: folder(audio)) + "/")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val cr = context.contentResolver
-        val uri = cr.insert(collection, values) ?: error("Couldn't save to ${folder(audio)}")
+        val uri = cr.insert(collection, values) ?: error("Couldn't save to ${into ?: folder(audio)}")
         try {
             val n = cr.openOutputStream(uri)!!.use { out -> input.use { it.copyTo(out, 1 shl 20) } }
             if (expectedBytes >= 0 && n != expectedBytes) error("The upload stopped part way")
