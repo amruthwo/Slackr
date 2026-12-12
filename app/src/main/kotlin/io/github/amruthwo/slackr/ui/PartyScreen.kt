@@ -860,7 +860,14 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
     var order by remember { mutableStateOf(playlist.items) }
-    val shown = if (dragId != null) order else playlist.items
+    // A view filter (everyone's list stays the same): all, videos or music. Only offered with both in the list;
+    // reordering is for the whole list, so it's off while filtered.
+    var view by rememberSaveable { mutableIntStateOf(0) }
+    val mixed = playlist.items.any { it.isAudio } && playlist.items.any { !it.isAudio }
+    val filter = if (mixed) view else 0
+    val shown = (if (dragId != null) order else playlist.items).let { all ->
+        when (filter) { 1 -> all.filter { !it.isAudio }; 2 -> all.filter { it.isAudio }; else -> all }
+    }
     val spacing = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
     fun dragBy(dy: Float) {
         val id = dragId ?: return
@@ -951,6 +958,14 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
                 }
             }
         }
+        if (mixed) item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                val videos = playlist.items.count { !it.isAudio }
+                listOf("All ${playlist.items.size}", "Videos $videos", "Music ${playlist.items.size - videos}").forEachIndexed { i, label ->
+                    androidx.compose.material3.FilterChip(selected = i == filter, onClick = { view = i }, label = { FitText(label) }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
         if (adder.reading > 0) item { Progress("Reading ${if (adder.reading == 1) "a file" else "${adder.reading} files"}…", null) }
         items(downloads, key = { "dl:" + it.id }) { d -> DownloadRow(d) }
         items(jobs, key = { it.id }) { j ->
@@ -982,7 +997,7 @@ private fun UpNext(party: Party, adder: QueueAdder, onLibrary: () -> Unit) {
                     translationY = if (dragging) dragDy else 0f
                     shadowElevation = if (dragging) 8.dp.toPx() else 0f
                 }.then(if (dragging) Modifier else Modifier.animateItem()),
-            ) { ItemRow(party, item, i, playlist, roster, me.nodeId, handle, perms.canControl) }
+            ) { ItemRow(party, item, i, playlist, roster, me.nodeId, handle, perms.canControl, reorder = filter == 0) }
         }
     }
 
@@ -1125,7 +1140,8 @@ private fun CompatDialog(p: LocalMedia.Probed, others: Int, onChoose: (CompatCho
 }
 
 @Composable
-private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistState, roster: List<Member>, myId: String, handle: RowHandle, canControl: Boolean) {
+private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistState, roster: List<Member>, myId: String, handle: RowHandle, canControl: Boolean,
+                    reorder: Boolean = true) {
     val current = index == playlist.currentIndex
     val gone = item.itemId in playlist.unavailable
     val by = if (item.contributor.nodeId == myId) "you" else roster.firstOrNull { it.profile.nodeId == item.contributor.nodeId }?.profile?.name ?: item.contributor.name
@@ -1168,7 +1184,7 @@ private fun ItemRow(party: Party, item: Item, index: Int, playlist: PlaylistStat
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(Modifier.padding(vertical = 6.dp).padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!canControl) Spacer(Modifier.width(12.dp)) else Box(
+                if (!canControl || !reorder) Spacer(Modifier.width(12.dp)) else Box(
                     Modifier.size(40.dp, 56.dp).pointerInput(item.itemId) {
                         detectDragGestures(
                             onDragStart = { handle.start(item.itemId) },

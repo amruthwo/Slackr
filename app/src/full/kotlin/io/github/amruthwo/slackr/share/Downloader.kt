@@ -107,6 +107,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val quality = runCatching { Downloads.Quality.valueOf(inputData.getString(KEY_QUALITY)!!) }.getOrDefault(Downloads.Quality.HD)
         val toParty = inputData.getBoolean(KEY_TO_PARTY, true)
         val forNodeId = inputData.getString(KEY_FOR)
+        val keep = inputData.getBoolean(KEY_KEEP, true)
         ensureChannel(applicationContext)
         setForeground(foregroundInfo(label, 0, indeterminate = true, forBrowser = forNodeId != null))
         val dir = File(applicationContext.cacheDir, "downloads/$id").apply { mkdirs() }
@@ -150,6 +151,16 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
             val files = dir.listFiles()?.filter { it.isFile && it.length() > 0 && it.extension.lowercase() !in setOf("part", "ytdl", "json", "jpg", "webp", "png") }.orEmpty()
             if (files.isEmpty()) error("The download didn't produce a file")
+            if (!keep) {
+                // Just for this party: not in the Library, deleted when the party ends.
+                if (io.github.amruthwo.slackr.party.Parties.party.value == null) error("The party ended before it was ready")
+                val uris = Streams.take(applicationContext, files)
+                if (forNodeId != null) uris.forEach { BrowserAdds.addFor(applicationContext, it, forNodeId) }
+                else io.github.amruthwo.slackr.party.Parties.queueLater(uris)
+                finished(true, "Ready to play", files.first().nameWithoutExtension +
+                    " · added to Up next, not kept after the party")
+                return Result.success()
+            }
             val saved = files.map { Saved.store(applicationContext, it, mimeOf(it)) }
             Saved.keep(applicationContext, saved, toParty, forNodeId)
             finished(true, "Saved to ${Saved.folder(quality.audio)}", files.first().nameWithoutExtension +
@@ -227,17 +238,21 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_TO_PARTY = "toParty"
         const val KEY_ERROR = DownloadErrors.KEY
         const val KEY_FOR = "for"
+        const val KEY_KEEP = "keep"
 
         /** Returns the download's id. [forNodeId]: a browser in the party asked this phone for it. */
-        fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean, forNodeId: String? = null): java.util.UUID {
+        /** [keep] false: only for this party (see [Streams]). */
+        fun enqueue(context: Context, url: String, title: String?, quality: Downloads.Quality, toParty: Boolean, forNodeId: String? = null,
+                    keep: Boolean = true): java.util.UUID {
             val req = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setInputData(workDataOf(KEY_URL to url, KEY_TITLE to (title ?: url), KEY_QUALITY to quality.name, KEY_TO_PARTY to toParty, KEY_FOR to forNodeId))
+                .setInputData(workDataOf(KEY_URL to url, KEY_TITLE to (title ?: url), KEY_QUALITY to quality.name, KEY_TO_PARTY to toParty, KEY_FOR to forNodeId,
+                    KEY_KEEP to keep))
                 .addTag(Downloads.TAG)
                 .setConstraints(Net.constraints()) // waits for Wi-Fi unless mobile data is allowed
                 .addTag("title:" + (title ?: url).take(120))
                 .apply { if (quality.audio) addTag("audio") }
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("dl:$url:${quality.name}:${forNodeId.orEmpty()}", ExistingWorkPolicy.KEEP, req)
+            WorkManager.getInstance(context).enqueueUniqueWork("dl:$url:${quality.name}:${forNodeId.orEmpty()}:$keep", ExistingWorkPolicy.KEEP, req)
             return req.id
         }
 

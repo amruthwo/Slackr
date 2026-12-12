@@ -85,6 +85,9 @@ during them) there are eight party games, from trivia to drawing to movie bingo.
   title, artist or album. Song info and art are read from the files once, in the background.
 - **Podcasts:** find shows (search by Apple Podcasts), subscribe, and download episodes straight from each show's own
   feed into the Library and Up next. Episodes land in Podcasts/Slackr on the phone.
+- **Just play a link:** in a party, share a link and choose "Just play it in this party": it's added to Up next
+  without going in your Library, and deleted when the party ends.
+- **Up next filter:** with videos and music in the list, show all, only videos or only music (just on your screen).
 - **Online settings:** parties never need the internet. Settings, Online turns off everything that does (podcasts,
   link downloads, update checks), and downloads stay on Wi-Fi unless you allow mobile data.
 - **Resize the video:** drag the handle between the video and the panel, on Android and in browsers, in portrait and

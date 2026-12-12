@@ -732,6 +732,7 @@ function countWords(total, sounds) {
   return !sounds ? n(v, 'video') : !v ? n(sounds, 'track') : `${n(v, 'video')}, ${n(sounds, 'track')}`;
 }
 let rowGesture = null; // a drag or swipe in progress: re-rendering waits until it ends
+let nextView = 0; // a view filter, here only: 0 all, 1 videos, 2 music (offered when the list has both)
 function renderUpNext() {
   if (rowGesture) { rowGesture.stale = true; return; }
   const el = $('#tab-next');
@@ -751,7 +752,12 @@ function renderUpNext() {
     <button class="text-btn no" data-act="reject" data-item="${esc(sg.item.itemId)}">No</button><button class="text-btn" data-act="approve" data-item="${esc(sg.item.itemId)}">Add</button></div>`).join('') : '';
   const hint = canControl() ? 'Tap to play · swipe right to play next, left to remove · drag ≡ to reorder'
     : muteOf(nodeId) ? esc(muteNote(muteOf(nodeId))) : 'Moderated party: moderators run the playlist.';
-  el.innerHTML = (sugg ? `<div class="section-label">Suggestions</div>${sugg}` : '') + (marks ? `<div class="section-label">Bookmarks</div><div class="bmarks">${marks}</div>` : '') + head + `<div class="hint-line">${hint}</div>` + items.map((it, i) => {
+  const sounds = items.filter(isAudio).length, mixed = sounds > 0 && sounds < items.length, view = mixed ? nextView : 0;
+  const chips = mixed ? `<div class="view-chips">${[`All ${items.length}`, `Videos ${items.length - sounds}`, `Music ${sounds}`]
+    .map((l, i) => `<button class="pill ${i === view ? 'on' : ''}" data-act="view" data-v="${i}" aria-pressed="${i === view}">${l}</button>`).join('')}</div>` : '';
+  el.classList.toggle('filtered', view !== 0);
+  el.innerHTML = (sugg ? `<div class="section-label">Suggestions</div>${sugg}` : '') + (marks ? `<div class="section-label">Bookmarks</div><div class="bmarks">${marks}</div>` : '') + head + chips + `<div class="hint-line">${hint}</div>` + items.map((it, i) => {
+    if ((view === 1 && isAudio(it)) || (view === 2 && !isAudio(it))) return '';
     const cur = i === playlist.currentIndex;
     const gone = playlist.unavailable.includes(it.itemId);
     const by = it.contributor.nodeId === nodeId ? 'you' : (memberName(it.contributor.nodeId) || it.contributor.name);
@@ -886,6 +892,7 @@ addsEl.addEventListener('submit', async (e) => {
 $('#tab-next').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.act === 'approve' || b.dataset.act === 'reject') return modCmd(b.dataset.act.toUpperCase(), { itemId: b.dataset.item });
+  if (b.dataset.act === 'view') { nextView = +b.dataset.v; return renderUpNext(); }
   if (!canControl()) return;
   if (b.dataset.act === 'loop') return cmd('SET_LOOP', { loop: !playlist.loop });
   if (b.dataset.act === 'shuffle') return cmd('SHUFFLE_REST');
@@ -902,7 +909,7 @@ $('#tab-next').addEventListener('pointerdown', (e) => {
   const wrap = e.target.closest('.row-wrap'); if (!wrap || e.button > 0 || !canControl()) return;
   const row = wrap.querySelector('.item');
   const id = wrap.dataset.id;
-  const g = { id, wrap, row, x0: e.clientX, y0: e.clientY, mode: e.target.closest('.handle') ? 'drag' : 'maybe', dx: 0, dy: 0, stale: false };
+  const g = { id, wrap, row, x0: e.clientX, y0: e.clientY, mode: e.target.closest('.handle') && !$('#tab-next').classList.contains('filtered') ? 'drag' : 'maybe', dx: 0, dy: 0, stale: false };
   rowGesture = g;
   if (g.mode === 'drag') {
     e.preventDefault();

@@ -192,6 +192,18 @@ private fun LinkSheet(url: String, onClose: () -> Unit) {
         }
         Text(quality.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (inParty) OutlinedButton(
+        onClick = {
+            DownloadWorker.enqueue(context, url, (preview as? Preview.Ready)?.info?.title, quality, toParty = true, keep = false)
+            Toast.makeText(context, "Getting it for the party. It's added to Up next when it's ready.", Toast.LENGTH_SHORT).show()
+            scope.launch { onClose() }
+        },
+        enabled = preview is Preview.Ready,
+        shapes = ButtonDefaults.shapes(),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+    ) { FitText("Just play it in this party") }
+    if (inParty) Text("Not kept: it isn't added to your Library and is deleted when the party ends.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Button(
         onClick = {
             val title = (preview as? Preview.Ready)?.info?.title

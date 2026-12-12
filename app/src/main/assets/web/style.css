@@ -166,6 +166,9 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: con
 .tab-body { flex: 1; overflow-y: auto; padding: 8px 8px calc(16px + env(safe-area-inset-bottom)); }
 .list-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 8px; }
 .list-head .title { flex: 1; color: var(--muted); font-size: 12px; }
+.view-chips { display: flex; gap: 6px; padding: 0 6px 8px; }
+.view-chips .pill { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tab-next.filtered .handle { visibility: hidden; }
 .pill { padding: 6px 12px; border-radius: 16px; background: var(--surface); font-size: 12px; font-weight: 600; }
 .pill.on { background: var(--primary-cont); color: var(--text); }
 .empty { padding: 32px 16px; text-align: center; color: var(--muted); line-height: 1.5; }

@@ -77,6 +77,32 @@ object Saved {
     }
 }
 
+/**
+ * Links played in a party without keeping them: the file waits in Slackr's own storage (not the Library or the
+ * phone's Movies and Music) and is deleted when the party ends, or a day later if the app was closed first.
+ */
+object Streams {
+    private fun dir(context: Context) = java.io.File(context.filesDir, "streams")
+
+    /** Moves the downloaded files in and returns them, for Up next. */
+    fun take(context: Context, files: List<java.io.File>): List<Uri> {
+        val d = dir(context).apply { mkdirs() }
+        return files.map { f ->
+            val to = java.io.File(d, System.currentTimeMillis().toString(36) + "-" + f.name)
+            if (!f.renameTo(to)) { f.copyTo(to, overwrite = true); f.delete() }
+            Uri.fromFile(to)
+        }
+    }
+
+    /** Deletes them: all of them, or only those older than [olderThanMs]. */
+    fun clear(context: Context, olderThanMs: Long = 0) {
+        val cutoff = System.currentTimeMillis() - olderThanMs
+        dir(context).listFiles()?.forEach { if (olderThanMs == 0L || it.lastModified() < cutoff) it.delete() }
+    }
+
+    fun bytes(context: Context): Long = dir(context).listFiles()?.sumOf { it.length() } ?: 0
+}
+
 /** A download in progress, for Up next and the Library (the notification shows it too). */
 data class Download(val id: java.util.UUID, val title: String, val percent: Float?, val audio: Boolean)
 

@@ -378,6 +378,7 @@ Automated
 - `PodcastTest`: Apple's search results (shows without a feed skipped), a feed's show, art, and sound-only episodes
   newest first, durations, file names.
 - `MusicShelfTest`: albums in disc and track order, compilations as one album, artists, search.
+- `tools/webtest/audio_test.py`: Up next's All, Videos and Music filter, with reordering off while filtered.
 
 On devices
 - [ ] Music with every phone on its speaker: the speed changes rarely (logcat `CCodecConfig ... operating-rate`
@@ -394,3 +395,7 @@ On devices
   appears under the Podcasts section and, in a party, in Up next.
 - [ ] Settings, Online: off hides podcast search and blocks link downloads and update checks with a reason. Mobile
   data off: a download on mobile data waits until Wi-Fi.
+- [ ] Share a link in a party, "Just play it in this party": a notification says it's ready, it's in Up next, not
+  in the Library; after ending the party, it's gone (Settings, Storage doesn't grow).
+- [ ] Up next with videos and music: All, Videos and Music chips on Android and in a browser; the drag handles hide
+  while filtered.

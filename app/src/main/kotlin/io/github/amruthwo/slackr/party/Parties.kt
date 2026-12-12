@@ -326,6 +326,7 @@ object Parties {
         _invite.value = null
         WifiJoin.release(context)
         Converter.jobs.value.forEach { Converter.cancel(it.id) }
+        io.github.amruthwo.slackr.share.Streams.clear(context)
         context.applicationContext.stopService(Intent(context.applicationContext, PartyService::class.java))
     }
 
