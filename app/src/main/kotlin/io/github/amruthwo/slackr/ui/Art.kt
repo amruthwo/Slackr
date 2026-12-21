@@ -45,7 +45,9 @@ internal object ArtCache {
     suspend fun web(context: android.content.Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
         mem.get(url)?.let { return@withContext it }
         val f = File(context.cacheDir, "art/" + Integer.toHexString(url.hashCode()) + ".img")
-        val bytes = if (f.exists()) runCatching { f.readBytes() }.getOrNull() else null
+        // The copy on disk, else (none, or it couldn't be read) fetched. Without the brackets the fetch only ran when
+        // there was no file at all.
+        val bytes = (if (f.exists()) runCatching { f.readBytes() }.getOrNull() else null)
             ?: if (io.github.amruthwo.slackr.share.Net.blocked(context) != null) null else runCatching {
                 val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
                 c.connectTimeout = 10_000; c.readTimeout = 15_000

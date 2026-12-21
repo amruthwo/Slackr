@@ -66,7 +66,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -250,7 +251,7 @@ internal fun ChatTab(party: Party, modifier: Modifier = Modifier) {
                 draft,
                 placeholder = { Text("Message") },
                 lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                inputTransformation = androidx.compose.foundation.text.input.InputTransformation.maxLength(Chat.MAX_TEXT),
+                inputTransformation = androidx.compose.foundation.text.input.InputTransformation.maxLengthTrim(Chat.MAX_TEXT),
                 shape = RoundedCornerShape(24.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 onKeyboardAction = { send() },
@@ -291,7 +292,8 @@ private fun Message(
     val member = roster.firstOrNull { it.profile.nodeId == m.author }?.profile
     val mentioned = !mine && Chat.mentions(m.text, myName)
     var menu by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipScope = androidx.compose.runtime.rememberCoroutineScope()
     val accent = MaterialTheme.colorScheme.primary
     val time = remember(m.sentAtMs) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.sentAtMs)) }
     Row(
@@ -372,7 +374,7 @@ private fun Message(
                         }
                     }
                     DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply(m) })
-                    DropdownMenuItem(text = { Text("Copy text") }, onClick = { menu = false; clipboard.setText(AnnotatedString(m.text)) })
+                    DropdownMenuItem(text = { Text("Copy text") }, onClick = { menu = false; clipScope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("message", m.text))) } })
                     if (isHost) DropdownMenuItem(text = { Text("Pin to the top") },
                         onClick = { menu = false; party.moderate(io.github.amruthwo.slackr.core.ModCmd(io.github.amruthwo.slackr.core.ModAction.PIN, msgId = m.msgId)) })
                     if (mine || isHost) DropdownMenuItem(text = { Text(if (mine) "Delete" else "Delete for everyone") },

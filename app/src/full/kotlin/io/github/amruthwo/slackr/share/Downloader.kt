@@ -24,6 +24,7 @@ import io.github.amruthwo.slackr.MainActivity
 import io.github.amruthwo.slackr.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -114,7 +115,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return try {
             YtDlp.ensure(applicationContext)
             val processId = id.toString()
-            coroutineContext[Job]?.invokeOnCompletion { cause -> if (cause != null) YoutubeDL.getInstance().destroyProcessById(processId) }
+            // The coroutine's own context: plain coroutineContext here is the worker's (deprecated) dispatcher, which has
+            // no Job, so cancelling a download used to leave yt-dlp running.
+            currentCoroutineContext()[Job]?.invokeOnCompletion { cause -> if (cause != null) YoutubeDL.getInstance().destroyProcessById(processId) }
             val prepared = LinkResolver.prepare(applicationContext, url, quality.maxHeight)
             // Direct streams (Reddit) have no useful name of their own: name the file after the post.
             val outName = prepared.title?.let { it.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(90).replace("%", "%%") + ".%(ext)s" }

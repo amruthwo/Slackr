@@ -31,7 +31,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +62,7 @@ internal fun unreadDms(dms: List<DmMsg>, peer: String? = null): Int =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DmSheet(party: Party, peer: String, onClose: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val all by party.dms.collectAsState()
     val roster by party.roster.collectAsState()
     val who = roster.firstOrNull { it.profile.nodeId == peer }?.profile

@@ -105,7 +105,7 @@ function carryIdentity() {
   if (!invite.k) return;
   const parts = [['m', invite.m], ['k', invite.k], ['id', nodeId], ['p', profile ? b64u.enc(JSON.stringify({ name: profile.name, emoji: profile.emoji, color: profile.color })) : null]];
   const q = parts.filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  if (location.search !== '?' + q || location.hash !== '#' + q) history.replaceState(null, '', `${location.pathname}?${q}#${q}`);
+  if (location.search !== '?' + q || location.hash !== '#' + q) history.replaceState(history.state, '', `${location.pathname}?${q}#${q}`);
 }
 // No web manifest (index.html links none): its start address couldn't hold the party key, and Add to Home Screen
 // would use it instead of this page's address. Without one, the shortcut is this page, key and all.
@@ -1256,7 +1256,32 @@ function showTab(name) {
   if (tab === 'games') Games.render();
   if (tab === 'chat') { chatSeen = lastSeq(); scrollChat(true); }
   renderUnread();
+  navPush();
 }
+
+// The browser's Back goes back within the party, as on Android: to the tab or games screen before, and only leaves
+// the page once there's none. Each change is a history entry with the same address (the party key stays in the
+// fragment). Going back to the screen just before (an in-app back button) steps back rather than adding an entry.
+let navStack = [], navAt = -1, navRestoring = false;
+const navNow = () => ({ slackr: 1, tab, games: Play.view() });
+const navSame = (a, b) => !!a && !!b && a.tab === b.tab && a.games === b.games;
+function navPush() {
+  if (navRestoring || typeof Play === 'undefined') return;
+  const s = navNow();
+  if (navAt < 0) { navStack = [s]; navAt = 0; history.replaceState({ ...s, i: 0 }, '', location.href); return; }
+  if (navSame(navStack[navAt], s)) return;
+  if (navAt > 0 && navSame(navStack[navAt - 1], s)) { history.back(); return; }
+  navStack = navStack.slice(0, navAt + 1).concat([s]); navAt = navStack.length - 1;
+  history.pushState({ ...s, i: navAt }, '', location.href);
+}
+window.addEventListener('popstate', (e) => {
+  const s = e.state;
+  if (!s || !s.slackr) return;
+  navAt = s.i ?? 0;
+  navRestoring = true;
+  try { Play.setView(s.games); showTab(s.tab); } finally { navRestoring = false; }
+  carryIdentity(); // an older entry may hold an older profile in its address
+});
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
 $('#people-strip').addEventListener('click', () => showTab('people'));
 $('#people-back').addEventListener('click', () => showTab('chat'));

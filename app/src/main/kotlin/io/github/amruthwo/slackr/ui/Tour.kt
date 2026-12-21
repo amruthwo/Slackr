@@ -177,14 +177,14 @@ fun Tour(pages: List<TourPage>, onDone: () -> Unit) {
                             Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(32.dp),
                         ) {
-                            Image(painterResource(pic!!), null, Modifier.weight(1.3f).aspectRatio(4f / 3f).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
+                            Image(painterResource(pic), null, Modifier.weight(1.3f).aspectRatio(4f / 3f).clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
                             Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { words(Alignment.Start, TextAlign.Start) }
                         }
                         pic != null -> Column(
                             Modifier.fillMaxSize().widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
                         ) {
-                            Image(painterResource(pic!!), null, Modifier.heightIn(max = imageMax).aspectRatio(4f / 3f)
+                            Image(painterResource(pic), null, Modifier.heightIn(max = imageMax).aspectRatio(4f / 3f)
                                 .clip(RoundedCornerShape(28.dp)), contentScale = ContentScale.Crop)
                             Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                                 words(Alignment.CenterHorizontally, TextAlign.Center)

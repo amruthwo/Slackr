@@ -689,7 +689,7 @@ const Play = (() => {
     if (e.target.closest('a')) return;
     const t = e.target.closest('button'); if (!t || t.disabled) return;
     const d = t.dataset;
-    if (d.pview) { view = d.pview; shown = ''; Games.render(); return; }
+    if (d.pview) { view = d.pview; shown = ''; Games.render(); if (typeof navPush === 'function') navPush(); return; }
     if (d.plen) { opts[view].length = +d.plen; shown = ''; render(); return; }
     if (d.pspicy) { opts[view].spicy = +d.pspicy; shown = ''; render(); return; }
     if (t.id === 'p-start') {
@@ -773,3 +773,5 @@ const Play = (() => {
   return { onState, onSecret, onInk, render, running, waiting, watchAlong, inGame, cmd, view: () => view, setView: (v) => { view = v; shown = ''; },
     state: () => p, secret: () => sec, board: () => board };
 })();
+if (typeof navPush === 'function') navPush(); // where Back comes back to: the screen the page opened on
+

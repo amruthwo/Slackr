@@ -421,14 +421,26 @@ On devices
       what.
 - [ ] Play either one alone (they need only one person).
 
-- [ ] Music in a party, then skip to the next track (and the one after): the notification shade and lock screen show
+- [x] Music in a party, then skip to the next track (and the one after): the notification shade and lock screen show
       each new title, artist and cover art, not the first track's.
-- [ ] Start a party in the debug build while the release app hosts one: a message that another party is running, no
+- [x] Start a party in the debug build while the release app hosts one: a message that another party is running, no
       crash.
 
 ## Next
 
 On devices
-- [ ] In a party, swipe back: out of a Library folder, album or podcast first; then to the tab you were on before
+- [x] In a party, swipe back: out of a Library folder, album or podcast first; then to the tab you were on before
       (Games → Library → Chat, say); from a game's start screen or results, back to the list of games; only with
       nowhere left does it leave the app (the party keeps playing). Full screen: Back still leaves full screen first.
+- [ ] In a browser (iPhone Safari especially), Back or swipe back does the same: to the games list from a game's
+      start screen, then the tab before, from People back to where you were; only then does it leave the page. Opening
+      the party again from the same tab still joins (the address keeps the party key).
+- [x] The seek bar's position marker is a round dot (bigger while you drag it); seeking still works, and a guest
+      without control sees it greyed.
+- [x] Bottom sheets (Share, profile, DMs, moderation, the party's sheets) open fully and swipe away as before.
+- [x] Chat: long-press a message → Copy text pastes it elsewhere; a very long message still stops at the limit.
+- [ ] Cancel a download mid-way: it stops (no yt-dlp left running, the notification goes away). (on the release build)
+
+Automated
+- [x] `:core:test` (the fifty-phone load test now runs as `:core:loadTest`, in its own CI step that can't fail the
+      build), screenshot tests, browser tests: nav_test.py (new), play_test.py, geo_test.py.

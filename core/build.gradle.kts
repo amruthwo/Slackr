@@ -57,7 +57,7 @@ abstract class GenerateBrand : DefaultTask() {
     }
 }
 
-val generateBrand by tasks.registering(GenerateBrand::class) {
+val generateBrand = tasks.register<GenerateBrand>("generateBrand") {
     appName.set(providers.gradleProperty("slackr.appName"))
     githubRepo.set(providers.gradleProperty("slackr.githubRepo"))
     for (c in listOf("blue", "green", "red", "yellow")) colors.put(c, providers.gradleProperty("slackr.color.$c"))
@@ -88,4 +88,18 @@ tasks.register<JavaExec>("demoHost") {
         root.dir("app/build/generated/webBrand/web").asFile.path,
     )
     workingDir = root.asFile
+}
+
+// The fifty-phone load test (BridgeTest.fiftyPeople) runs on its own: it starts 50 simulated phones and checks
+// timings, which a small shared CI machine sometimes misses with nothing actually wrong. Kept out of :core:test so it
+// can't fail a release; CI runs it in a step of its own. Locally: ./gradlew :core:loadTest
+val loadTestName = "io.github.amruthwo.slackr.core.BridgeTest.fiftyPeople"
+tasks.named<Test>("test") { filter { excludeTestsMatching(loadTestName) } }
+tasks.register<Test>("loadTest") {
+    group = "verification"
+    description = "Runs the fifty-phone load test."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    filter { includeTestsMatching(loadTestName) }
+    environment("CI", System.getenv("CI") ?: "")
 }

@@ -75,7 +75,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -379,7 +380,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
 
     if (rules) RulesSheet(party, perms, onClose = { rules = false })
     if (inviting) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
         ModalBottomSheet(onDismissRequest = { inviting = false }, sheetState = sheet) { InviteSheet() }
     }
     if (confirmLeave) {
@@ -480,7 +481,7 @@ private fun Stage(party: Party, full: Boolean, onFullScreen: (() -> Unit)?, pip:
                 Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
         }
-        if (audio && item != null) AudioStage(party, item, state, perms.canControl, pip)
+        if (audio) AudioStage(party, item, state, perms.canControl, pip)
         if (state.itemId != null && player != null && !audio) {
             // A new player (this phone took over hosting) needs its own surface: the old one stays with the old player.
             androidx.compose.runtime.key(player) {
@@ -676,13 +677,22 @@ private fun Controls(
                 // slider, whose own track is see-through).
                 val frac = dragging ?: if (s.durationMs > 0) (pos.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
                 Box(Modifier.align(Alignment.CenterStart).fillMaxWidth()) { WavyTrack(frac, s.playing && !s.waiting && dragging == null) }
+                val slider = remember { androidx.compose.material3.SliderState(frac) }
+                if (dragging == null && slider.value != frac) androidx.compose.runtime.SideEffect { slider.value = frac }
                 Slider(
-                    value = frac,
-                    onValueChange = { dragging = it; onTouch() },
+                    state = slider,
+                    onValueChange = { slider.value = it; dragging = it; onTouch() },
                     enabled = perms.canControl,
                     onValueChangeFinished = { dragging?.let { Parties.command(CmdAction.SEEK, positionMs = (it * s.durationMs).toLong()) }; dragging = null },
                     colors = SliderDefaults.colors(thumbColor = BrandColors.Blue, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
                         disabledActiveTrackColor = Color.Transparent, disabledInactiveTrackColor = Color.Transparent),
+                    // A round thumb (the Expressive default is a tall bar), a little bigger while it's held.
+                    thumb = {
+                        val held = dragging != null
+                        Box(Modifier.size(if (held) 22.dp else 16.dp).shadow(2.dp, CircleShape)
+                            .background(if (perms.canControl) BrandColors.Blue else Color.White.copy(alpha = 0.7f), CircleShape)
+                            .border(2.dp, Color.White, CircleShape))
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (mark != null && s.durationMs > 0) {

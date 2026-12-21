@@ -168,7 +168,7 @@ abstract class GenerateWebBrand : DefaultTask() {
     }
 }
 
-val generateWebBrand by tasks.registering(GenerateWebBrand::class) {
+val generateWebBrand = tasks.register<GenerateWebBrand>("generateWebBrand") {
     appName.set(providers.gradleProperty("slackr.appName"))
     colors.set(brandColors)
     outputDir.set(layout.buildDirectory.dir("generated/webBrand"))
@@ -185,7 +185,6 @@ kotlin {
         optIn.addAll(
             "androidx.compose.material3.ExperimentalMaterial3Api",
             "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
-            "androidx.media3.common.util.UnstableApi",
         )
     }
 }
