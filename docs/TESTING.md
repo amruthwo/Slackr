@@ -425,3 +425,10 @@ On devices
       each new title, artist and cover art, not the first track's.
 - [ ] Start a party in the debug build while the release app hosts one: a message that another party is running, no
       crash.
+
+## Next
+
+On devices
+- [ ] In a party, swipe back: out of a Library folder, album or podcast first; then to the tab you were on before
+      (Games → Library → Chat, say); from a game's start screen or results, back to the list of games; only with
+      nowhere left does it leave the app (the party keeps playing). Full screen: Back still leaves full screen first.

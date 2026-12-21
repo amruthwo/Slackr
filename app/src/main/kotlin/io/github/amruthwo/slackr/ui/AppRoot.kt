@@ -67,7 +67,8 @@ fun AppRoot() {
     if (p == null && joining != null && wifiJoin !is WifiJoin.State.Idle) {
         WifiWait(wifiJoin, onCancel = { Parties.leave(context) })
     } else if (p != null) {
-        // In a party, Back leaves the app (the party keeps going in the background); Leave is in the top bar.
+        // In a party, Back goes back within it (out of a folder, to the tab before); with nowhere left to go it
+        // leaves the app (the party keeps going in the background). Leave is in the top bar.
         val pip by io.github.amruthwo.slackr.party.Pip.active.collectAsState()
         if (screen == Screen.SETTINGS && !pip) {
             BackHandler { screen = Screen.HOME }

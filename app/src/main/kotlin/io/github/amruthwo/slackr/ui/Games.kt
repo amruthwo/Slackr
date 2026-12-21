@@ -160,6 +160,8 @@ internal fun GamesTab(party: Party, modifier: Modifier = Modifier) {
             lastPlay.second == play.gameId && play.gameId.isNotEmpty()) view = play.kind
         lastPlay = play.phase to play.gameId
     }
+    // Back from a game's start screen or results: the list of games.
+    androidx.activity.compose.BackHandler(enabled = view != "list" && !g.running && !play.running) { view = "list" }
     when {
         g.running || (view == "trivia" && !play.running) -> TriviaTab(party, modifier) { view = "list" }
         else -> PlayTab(party, view, { view = it }, modifier)

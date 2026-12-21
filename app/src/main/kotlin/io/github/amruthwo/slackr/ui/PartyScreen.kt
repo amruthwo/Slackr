@@ -184,6 +184,19 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
     LaunchedEffect(landscape) { if (!landscape) fullPref = null }
     // The panel's tab (Chat, Up next, Library, Games): starts on Up next while nothing's queued, else on Chat.
     var tab by rememberSaveable { mutableIntStateOf(if (party.playlist.value.items.isEmpty()) 1 else 0) }
+    // Tabs visited before this one, most recent last (each at most once): Back goes to the last of them, and only
+    // leaves the app once there's none. Set here, before the tabs themselves, so a tab's own Back (out of a Library
+    // folder, back to the games list) comes first.
+    var backTabs by rememberSaveable { mutableStateOf("") }
+    fun goTab(t: Int) {
+        if (t == tab) return
+        backTabs = (backTabs.replace("$t", "").replace("$tab", "") + tab).takeLast(4)
+        tab = t
+    }
+    androidx.activity.compose.BackHandler(enabled = backTabs.isNotEmpty()) {
+        tab = backTabs.last().digitToInt()
+        backTabs = backTabs.dropLast(1)
+    }
     // The video's share of the screen when someone has dragged it, while watching and while playing a game.
     var watchSplit by rememberSaveable { mutableStateOf<Float?>(null) }
     var gamesSplit by rememberSaveable { mutableStateOf<Float?>(null) }
@@ -290,8 +303,8 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
         if (idle) {
             Column(Modifier.fillMaxSize()) {
                 // Up next and the Library have their own add buttons.
-                IdleBar(party, perms.canControl, onAdd = { tab = LIBRARY_TAB }.takeIf { tab != 1 && tab != LIBRARY_TAB })
-                Panel(party, tab, { tab = it }, Modifier.weight(1f).fillMaxWidth())
+                IdleBar(party, perms.canControl, onAdd = { goTab(LIBRARY_TAB) }.takeIf { tab != 1 && tab != LIBRARY_TAB })
+                Panel(party, tab, ::goTab, Modifier.weight(1f).fillMaxWidth())
             }
         } else if (landscape) {
             // The panel gets a third of the width, but never less than fits a row (title, Play now, menu).
@@ -319,7 +332,7 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                             if (games) gamesSide = next else watchSide = next
                         },
                         onDragging = { resizing = it })
-                    Panel(party, tab, { tab = it }, Modifier.width(panel).fillMaxHeight())
+                    Panel(party, tab, ::goTab, Modifier.width(panel).fillMaxHeight())
                 }
             }
         } else {
@@ -354,12 +367,12 @@ fun PartyScreen(party: Party, onLeft: () -> Unit, onSettings: () -> Unit = {}) {
                         },
                         onDragging = { resizing = it },
                     )
-                    Panel(party, tab, { tab = it }, Modifier.weight(1f).fillMaxWidth())
+                    Panel(party, tab, ::goTab, Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
         // Someone started a game: join, or carry on watching.
-        GameInvite(party, Modifier.align(Alignment.TopCenter).padding(12.dp)) { tab = GAMES_TAB }
+        GameInvite(party, Modifier.align(Alignment.TopCenter).padding(12.dp)) { goTab(GAMES_TAB) }
         }
         }
     }
