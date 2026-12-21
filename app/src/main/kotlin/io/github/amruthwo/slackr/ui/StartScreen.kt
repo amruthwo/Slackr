@@ -48,8 +48,12 @@ fun StartSheet(onStarted: () -> Unit, modifier: Modifier = Modifier) {
     var hotspot by rememberSaveable { mutableStateOf(!onLan) }
     var problem by remember { mutableStateOf<String?>(null) }
     fun go() {
-        Parties.host(context, name.trim(), hotspot)
-        onStarted()
+        try {
+            Parties.host(context, name.trim(), hotspot)
+            onStarted()
+        } catch (e: io.github.amruthwo.slackr.party.PartyBusyException) {
+            problem = e.message
+        }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (!PartyPermissions.hasLocalNetwork(context)) {

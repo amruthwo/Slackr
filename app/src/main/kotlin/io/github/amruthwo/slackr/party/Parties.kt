@@ -72,12 +72,20 @@ object Parties {
         val wifi = if (hotspot) reopen?.wifi ?: Hotspot.newCredentials() else null
         val mesh = reopen?.copy(wifi = wifi, ownerNodeId = me.nodeId, lastUsed = now)
             ?: Mesh.create(name.ifBlank { "${me.name.substringBefore(' ')}'s party" }, me.nodeId, now, wifi).copy(lastUsed = now)
-        saveMesh(mesh)
-        if (wifi != null) Hotspot.start(context, wifi)
         val saved = reopen?.let { Rooms.load(context, it.meshId) }?.copy(mesh = mesh)
         val host = PartyHost(AndroidPlatform(context), me, mesh, wifi = { Hotspot.active() }, restore = saved,
             dmKeys = io.github.amruthwo.slackr.identity.Identity.dmKeys, keys = io.github.amruthwo.slackr.identity.Identity.keys)
-        host.start()
+        // The party's ports are fixed (join links name them), so a party already running on this phone, in another
+        // copy of the app say (the debug build sits beside the release one), has them. Say so rather than crash, and
+        // before saving the room or making a hotspot, so nothing's left half started.
+        try {
+            host.start()
+        } catch (e: java.net.BindException) {
+            host.stop()
+            throw PartyBusyException()
+        }
+        saveMesh(mesh)
+        if (wifi != null) Hotspot.start(context, wifi)
         hostSaver = scope.launch(Dispatchers.IO) {
             // Keep the room saved as it goes, so it can be reopened even if the phone dies.
             while (true) { kotlinx.coroutines.delay(30_000); Rooms.save(context, host.snapshot()) }
@@ -456,7 +464,11 @@ object Parties {
                 heard != null -> join(app, Invite(m.meshId, m.meshKey, m.name, host = "${heard.address}:${heard.beacon.peerPort}"))
                 heir?.wifi != null && heir.hotspotHost != null ->
                     join(app, Invite(m.meshId, m.meshKey, m.name, heir.wifi!!.ssid, heir.wifi!!.passphrase, "${heir.hotspotHost}:${heir.peerPort}"))
-                m.ownerNodeId == me -> host(app, m.name, hotspot = m.wifi != null, reopen = m.copy(handedTo = null))
+                m.ownerNodeId == me -> try {
+                    host(app, m.name, hotspot = m.wifi != null, reopen = m.copy(handedTo = null))
+                } catch (e: PartyBusyException) {
+                    android.widget.Toast.makeText(app, e.message, android.widget.Toast.LENGTH_LONG).show()
+                }
                 else -> rejoin(app, m)
             }
         }
@@ -526,3 +538,7 @@ object Parties {
     /** A suggested party name, like "Friday Films". */
     fun suggestName(): String = Names.random().name
 }
+
+/** Hosting failed: another party on this phone has the ports. */
+class PartyBusyException : Exception(
+    "Another party is already running on this phone, maybe in another copy of ${io.github.amruthwo.slackr.core.Brand.APP_NAME}. End it there first.")

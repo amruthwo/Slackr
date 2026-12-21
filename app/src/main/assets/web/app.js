@@ -1234,7 +1234,7 @@ function renderInvite() {
   }
   if (box.dataset.id === id && !box.classList.contains('hidden')) return;
   const who = esc(((playAsk ? p.names : g.names) || {})[playAsk ? p.startedBy : g.startedBy] || 'Someone');
-  const what = playAsk ? ({ blamr: 'Blamr', rathr: 'Rathr', fib: 'Fibberish', sketchy: 'Sketchy', spyfail: 'Spyfail', cards: 'Crimes Against Productivity', bingeo: 'Bingeo' }[p.kind] || 'a game') : 'Trivial Dispute';
+  const what = playAsk ? ({ blamr: 'Blamr', rathr: 'Rathr', fib: 'Fibberish', sketchy: 'Sketchy', spyfail: 'Spyfail', cards: 'Crimes Against Productivity', bingeo: 'Bingeo', pin: 'Pinpointless', flags: 'Red Flags' }[p.kind] || 'a game') : 'Trivial Dispute';
   box.dataset.id = id; box.dataset.kind = playAsk ? 'play' : 'trivia';
   box.innerHTML = `<b>${who} started ${what}</b><span>Join in, or keep watching. You can join later from Games.</span>
     <div class="invite-row"><button class="primary" data-a="join">Join</button><button class="ghost" data-a="pass">No thanks</button></div>`;

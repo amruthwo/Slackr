@@ -98,7 +98,7 @@ import kotlinx.coroutines.delay
 // ------------------------------------------------------------------ the other party games (core Play.kt)
 //
 // Blamr, Wouldja Rathr, Fibberish, Sketchy, Spyfail, Crimes Against Productivity and Bingeo, with the same pieces as
-// Trivial Dispute (Games.kt) and the same look as play.js in the browser.
+// Trivial Dispute (Games.kt) and the same look as play.js in the browser. Pinpointless and Red Flags are in GeoGames.kt.
 
 private const val TRIVIA = "trivia"
 
@@ -132,6 +132,12 @@ private val INFO: Map<String, GameInfo> = linkedMapOf(
         listOf(Triple("Quick", 6, null), Triple("Standard", 10, null), Triple("Long", 15, null)), listOf("Office-safe", "Unfiltered (18+)")),
     PlayKind.BINGEO to GameInfo("Binge", "o", BrandColors.Yellow, BrandColors.Green, BrandColors.Green, Pose.CHEER, 1,
         "Movie bingo while you watch. Mark a square when it happens on screen (or in the room). Five in a row wins."),
+    PlayKind.PIN to GameInfo("Pin", "pointless", BrandColors.Green, BrandColors.Blue, BrandColors.Green, Pose.POINT, 1,
+        "Find the city on a globe with no borders and no labels. The closer your pin, the more you score. 20 seconds each.",
+        listOf(Triple("3 cities", 3, null), Triple("5 cities", 5, null), Triple("9 cities", 9, null))) { it.first },
+    PlayKind.FLAGS to GameInfo("Red ", "Flags", BrandColors.Red, Color.Unspecified, BrandColors.Red, Pose.THINK, 1,
+        "Whose flag is it? Four countries to pick from, and the wrong ones look a lot like it. 10 seconds each; quick answers score more.",
+        listOf(Triple("5 flags", 5, null), Triple("10 flags", 10, null), Triple("15 flags", 15, null))) { it.first },
 )
 
 private val INK = listOf(Color(0xFF1D1C1D), Color(0xFFE01E5A), Color(0xFF36C5F0), Color(0xFF2EB67D), Color(0xFFECB22E), Color(0xFF8E44AD),
@@ -191,6 +197,8 @@ internal fun PlayTab(party: Party, view: String, onView: (String) -> Unit, modif
                             PlayKind.SPYFAIL -> Spyfail(ctx)
                             PlayKind.CARDS -> Cards(ctx)
                             PlayKind.BINGEO -> Bingeo(ctx)
+                            PlayKind.PIN -> Pinpointless(ctx)
+                            PlayKind.FLAGS -> RedFlags(ctx)
                         }
                     }
                     if (me.nodeId == p.startedBy || perms.isMod) TextButton(onClick = { ctx.cmd(PlayCmd(PlayAction.END)) },
@@ -232,7 +240,7 @@ private fun JoinIn(c: PlayCtx) {
 }
 
 /** What every game screen needs. */
-private class PlayCtx(
+internal class PlayCtx(
     val party: Party, val p: PlayState, val secret: PlaySecret?, val me: String, val font: FontFamily, val buzz: Buzz,
     val confetti: ConfettiState, val still: Boolean, val colorOf: (String) -> Color, val nameOf: (String) -> String,
     val avatarOf: (String) -> Pair<String, ProfileColor>, val people: Int,
@@ -273,7 +281,8 @@ private fun GameList(font: FontFamily, still: Boolean, pick: (String) -> Unit) {
         }
     }
     Text("Trivia questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0. Crimes Against Productivity cards from " +
-        "Cards Against Humanity (cardsagainsthumanity.com), CC BY-NC-SA 4.0.",
+        "Cards Against Humanity (cardsagainsthumanity.com), CC BY-NC-SA 4.0. Map from Natural Earth (naturalearthdata.com). " +
+        "Flags from flag-icons (github.com/lipis/flag-icons), MIT.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -350,6 +359,10 @@ private fun PlayLobby(c: PlayCtx, kind: String, mayStart: Boolean, onBack: () ->
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (kind == PlayKind.FIB) Text("Questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (kind == PlayKind.PIN) Text("Map from Natural Earth (naturalearthdata.com), public domain.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (kind == PlayKind.FLAGS) Text("Flags from flag-icons (github.com/lipis/flag-icons), MIT.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 // ------------------------------------------------------------------ shared pieces
@@ -376,6 +389,8 @@ private fun PlayHeader(c: PlayCtx) {
         PlayKind.SKETCHY -> when (p.phase) { PlayPhase.CHOOSE -> "${c.nameOf(p.lead)} draws next"; PlayPhase.DRAW -> if (p.lead == c.me) "You're drawing" else "Guess the drawing"; else -> "It was…" }
         PlayKind.SPYFAIL -> when (p.phase) { PlayPhase.TALK -> "Find the spy"; PlayPhase.PICK -> "Vote"; PlayPhase.LAST -> "The spy's last chance"; else -> "Unmasked" }
         PlayKind.CARDS -> when (p.phase) { PlayPhase.PLAY -> if (p.lead == c.me) "You're the judge" else "${c.nameOf(p.lead)} judges"; PlayPhase.JUDGE -> "Judging"; else -> "The winner" }
+        PlayKind.PIN -> if (c.reveal) "How close?" else "Find the city"
+        PlayKind.FLAGS -> if (c.reveal) "It was…" else "Whose flag?"
         else -> "Watch and mark"
     }
     val turn = if (p.phase == PlayPhase.JOIN) "" else when (p.kind) { PlayKind.BINGEO -> ""; PlayKind.SKETCHY -> "Turn ${p.round} of ${p.rounds * p.players.size.coerceAtLeast(1)} · "; else -> "Round ${p.round} of ${p.rounds} · " }
@@ -409,7 +424,7 @@ private fun PromptCard(label: String, text: String, labelColor: Color, font: Fon
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(ids: List<String>, c: PlayCtx, modifier: Modifier = Modifier) {
+internal fun Chips(ids: List<String>, c: PlayCtx, modifier: Modifier = Modifier) {
     if (ids.isEmpty()) return
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         ids.forEach { id ->
@@ -452,7 +467,7 @@ private fun PersonTiles(c: PlayCtx, stampTop: String?, pick: (Int) -> Unit) {
 
 /** How it went for me, or how many are in. */
 @Composable
-private fun Status(text: String, color: Color = MaterialTheme.colorScheme.onSurface, celebrate: Boolean = false, c: PlayCtx? = null) {
+internal fun Status(text: String, color: Color = MaterialTheme.colorScheme.onSurface, celebrate: Boolean = false, c: PlayCtx? = null) {
     LaunchedEffect(Unit) { if (celebrate && c != null) { c.confetti.burst(50); c.buzz.yes() } }
     Box(Modifier.fillMaxWidth().heightIn(min = 30.dp), contentAlignment = Alignment.Center) {
         Text(text, fontFamily = rememberShowFont(), fontSize = 19.sp, color = color, textAlign = TextAlign.Center)
@@ -906,7 +921,7 @@ private fun WhiteCard(lines: List<String>, selected: Boolean, enabled: Boolean, 
 
 /** Cards two to a row. */
 @Composable
-private fun <T> TwoUp(items: List<T>, content: @Composable (Int, T, Modifier) -> Unit) {
+internal fun <T> TwoUp(items: List<T>, content: @Composable (Int, T, Modifier) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(2).forEachIndexed { row, pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

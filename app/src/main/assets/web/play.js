@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The other party games on the Games tab: the list of games, and Blamr, Wouldja Rathr, Fibberish, Sketchy, Spyfail,
-// Crimes Against Productivity and Bingeo. The host runs them (core Play.kt); what only you may see (your cards, your
+// Crimes Against Productivity, Bingeo, Pinpointless (globe.js) and Red Flags. The host runs them (core Play.kt); what only you may see (your cards, your
 // role, your word) comes in a "secret", and Sketchy's drawing in "ink". Uses app.js's globals ($, esc, send, nodeId,
 // roster, isMod, muteOf, modState, meshNowNs, tab, avatar), cast.js and games.js (confetti, stamps, count-ups).
 'use strict';
@@ -38,8 +38,14 @@ const Play = (() => {
       lengths: [['Quick', 6], ['Standard', 10], ['Long', 15]], spicy: ['Office-safe', 'Unfiltered (18+)'] },
     bingeo: { title: ['Binge', 'o'], c: ['#ecb22e', '#2eb67d'], pose: 'CHEER', cast: 'GREEN', min: 1,
       about: 'Movie bingo while you watch. Mark a square when it happens on screen (or in the room). Five in a row wins.' },
+    pin: { title: ['Pin', 'pointless'], c: ['#2eb67d', '#36c5f0'], pose: 'POINT', cast: 'GREEN', min: 1,
+      about: 'Find the city on a globe with no borders and no labels. The closer your pin, the more you score. 20 seconds each.',
+      lengths: [['3 cities', 3], ['5 cities', 5], ['9 cities', 9]], lengthLabel: (l) => l[0] },
+    flags: { title: ['Red ', 'Flags'], c: ['#e01e5a', 'var(--text)'], pose: 'THINK', cast: 'RED', min: 1,
+      about: 'Whose flag is it? Four countries to pick from, and the wrong ones look a lot like it. 10 seconds each; quick answers score more.',
+      lengths: [['5 flags', 5], ['10 flags', 10], ['15 flags', 15]], lengthLabel: (l) => l[0] },
   };
-  const ORDER = ['trivia', 'blamr', 'rathr', 'fib', 'sketchy', 'spyfail', 'cards', 'bingeo'];
+  const ORDER = ['trivia', 'blamr', 'rathr', 'fib', 'sketchy', 'spyfail', 'cards', 'bingeo', 'pin', 'flags'];
   const INK = ['#1d1c1d', '#e01e5a', '#36c5f0', '#2eb67d', '#ecb22e', '#8e44ad', '#8b5a2b', '#ffffff'];
   const WIDTHS = [2, 6, 14];
 
@@ -134,11 +140,13 @@ const Play = (() => {
     if (joinView()) { box.innerHTML = header() + joinHtml(); update(box); wave(); return; }
     const k = p.kind;
     let h = header();
-    h += ({ blamr: blamrHtml, rathr: rathrHtml, fib: fibHtml, sketchy: sketchyHtml, spyfail: spyHtml, cards: cardsHtml, bingeo: bingeoHtml }[k] || (() => ''))();
+    h += ({ blamr: blamrHtml, rathr: rathrHtml, fib: fibHtml, sketchy: sketchyHtml, spyfail: spyHtml, cards: cardsHtml, bingeo: bingeoHtml, pin: pinHtml, flags: flagsHtml }[k] || (() => ''))();
     if (p.startedBy === nodeId || isMod(nodeId)) h += `<button class="g-end" id="p-end">End the game</button>`;
     box.innerHTML = h;
     casts(box);
     if (k === 'sketchy') canvasUp();
+    if (k === 'pin') globeUp();
+    if (k === 'flags') fitTo('.p-flag', 4 / 3, 150, 340);
     if (p.phase === 'REVEAL') revealFx();
     update(box);
     wave();
@@ -152,6 +160,8 @@ const Play = (() => {
       spyfail: { TALK: 'Find the spy', PICK: 'Vote', LAST: 'The spy\'s last chance', REVEAL: 'Unmasked' },
       cards: { PLAY: p.lead === nodeId ? 'You\'re the judge' : `${nameOf(p.lead)} judges`, JUDGE: 'Judging', REVEAL: 'The winner' },
       bingeo: { PLAY: 'Watch and mark' },
+      pin: { PICK: 'Find the city', REVEAL: 'How close?' },
+      flags: { PICK: 'Whose flag?', REVEAL: 'It was…' },
     }[p.kind] || {};
     if (p.phase === 'JOIN') phaseText.JOIN = 'Who\'s playing?';
     const turn = p.phase === 'JOIN' || p.kind === 'bingeo' ? '' : p.kind === 'sketchy' ? `Turn ${p.round} of ${p.rounds * Math.max(1, (p.players || []).length)} · ` : `Round ${p.round} of ${p.rounds} · `;
@@ -373,6 +383,64 @@ const Play = (() => {
       <div class="p-near" id="p-near"></div><div class="p-feed" id="p-feed"></div>`;
   }
 
+  // ------------------------------------------------------------------ Pinpointless
+
+  let globe = null;
+  function pinHtml() {
+    const reveal = p.phase === 'REVEAL';
+    let h = `<div class="td-card p-city-card${reveal ? '' : ' deal'}" id="p-card"><div class="g-diff d1">${reveal ? 'It was' : 'Find'}</div>
+      <div class="p-city"><b>${esc(p.prompt)}</b><span>${esc(p.hint)}</span></div></div>
+      <div class="p-globe-wrap"><canvas id="p-globe" class="p-globe"></canvas>
+      <div class="p-zoom"><button class="pill icon-pill" id="p-zin" aria-label="Zoom in">+</button><button class="pill icon-pill" id="p-zout" aria-label="Zoom out">−</button></div></div>`;
+    if (reveal) {
+      const rows = Object.entries(p.km || {}).sort((a, b) => a[1] - b[1]);
+      h += `${status()}<div class="p-dists">${rows.map(([id, km]) => `<div class="p-dist${id === nodeId ? ' me' : ''}">${tagFor(id)}<span>${km.toLocaleString('en-US')} km</span><b>+${(p.gained || {})[id] || 0}</b></div>`).join('')}</div>`;
+      return h + announcer();
+    }
+    return h + `<p class="muted small p-howto">Drag to spin, pinch to zoom, tap to drop your pin.</p><button class="primary g-wide" id="p-lock" disabled>Lock in</button>${status()}${announcer()}`;
+  }
+  function globeUp() {
+    const c = $('#p-globe'); if (!c) return;
+    const reveal = p.phase === 'REVEAL';
+    globe = Globe.mount(c, { onTap: reveal || acted() ? null : (lat, lon) => {
+      if (acted()) return;
+      mine.pin = [lat, lon]; buzz(15);
+      cmd({ action: 'PLACE', at: mine.pin });
+      pinMarks(); update(el());
+    } });
+    fitGlobe();
+    if (reveal && p.spot && p.spot.length === 2) globe.fly(p.spot[0], p.spot[1], 1.4);
+    else Globe.view.zoom = 1;
+    pinMarks();
+  }
+  /**
+   * As big as fits: the globe (or the flag) takes whatever height the rest of the screen leaves, so nothing needs
+   * scrolling. [aspect] is width over height.
+   */
+  function fitTo(sel, aspect, min, max) {
+    const box = el(), x = box.querySelector(sel); if (!x) return;
+    x.style.width = '0px';
+    const room = (box.clientHeight - box.scrollHeight - 8) * aspect;
+    x.style.width = `${Math.max(min, Math.min(box.clientWidth - 24, max, room))}px`;
+  }
+  const fitGlobe = () => fitTo('.p-globe-wrap', 1, 200, 520);
+  window.addEventListener('resize', () => { if (running() && p.kind === 'pin') fitGlobe(); if (running() && p.kind === 'flags') fitTo('.p-flag', 4 / 3, 150, 340); });
+  function pinMarks() {
+    if (!globe) return;
+    const col = (id) => Cast.COLOR[colorOf(id)] || '#e01e5a';
+    if (p.phase === 'REVEAL') {
+      globe.set({ pins: Object.entries(p.pins || {}).map(([id, at]) => ({ lat: at[0], lon: at[1], color: col(id) })),
+        spot: p.spot && p.spot.length === 2 ? { lat: p.spot[0], lon: p.spot[1] } : null });
+    } else globe.set({ pin: mine.pin ? { lat: mine.pin[0], lon: mine.pin[1], color: col(nodeId) } : null });
+  }
+
+  // ------------------------------------------------------------------ Red Flags
+
+  function flagsHtml() {
+    const h = `<div class="td-card p-flag-card${p.phase === 'PICK' ? ' deal' : ''}" id="p-card"><img class="p-flag" src="/flags/${encodeURIComponent(p.prompt || '')}.webp" alt="A flag"></div>`;
+    return h + `<div class="p-flag-choices">${(p.options || []).map((o, i) => `<button class="g-choice pop" style="--i:${i}" data-ppick="${i}"><span class="g-label">${esc(o)}</span><span class="g-who"></span></button>`).join('')}</div>${status()}${announcer()}`;
+  }
+
   // ------------------------------------------------------------------ updates within a phase
 
   function update(box) {
@@ -380,7 +448,7 @@ const Play = (() => {
     const k = p.kind, s = mySecret();
     const st = $('#p-status');
     const done = (p.acted || []).length;
-    if (k === 'blamr' || (k === 'spyfail' && p.phase === 'PICK') || k === 'rathr' || (k === 'fib' && p.phase !== 'WRITE') || (k === 'cards' && p.phase !== 'PLAY')) {
+    if (k === 'blamr' || (k === 'spyfail' && p.phase === 'PICK') || k === 'rathr' || (k === 'fib' && p.phase !== 'WRITE') || (k === 'cards' && p.phase !== 'PLAY') || k === 'flags') {
       const reveal = p.phase === 'REVEAL';
       const pick = (p.picks || {})[nodeId] ?? mine.pick;
       box.querySelectorAll('[data-ppick]').forEach((b) => {
@@ -428,6 +496,11 @@ const Play = (() => {
         if (got) $('#p-guess-text').placeholder = 'You got it!';
       }
       if (st && p.phase === 'DRAW') st.textContent = `${done} of ${Math.max(0, people() - 1)} got it.`;
+    }
+    if (k === 'pin' && p.phase === 'PICK') {
+      const lock = $('#p-lock');
+      if (lock) { lock.disabled = acted() || !mine.pin; lock.textContent = acted() ? 'Locked in' : mine.pin ? 'Lock in' : 'Tap the globe to drop a pin'; }
+      if (st) st.textContent = `${done} of ${Math.max(1, (p.players || []).length)} locked in.`;
     }
     if (k === 'spyfail') {
       const a = $('#p-accuse');
@@ -494,6 +567,20 @@ const Play = (() => {
       if (card && p.answer >= 0) card.innerHTML = filled(p.prompt, p.options[p.answer]);
       if (gained) good('You win the round!');
     }
+    if (k === 'pin') {
+      const km = (p.km || {})[nodeId];
+      if (km != null && gained) good(`+${gained} · ${km.toLocaleString('en-US')} km off`);
+      else if (km != null) bad(`${km.toLocaleString('en-US')} km off`);
+      else if (inGame()) bad('No pin this time.');
+    }
+    if (k === 'flags') {
+      box.querySelectorAll('[data-ppick]').forEach((b) => {
+        const i = +b.dataset.ppick;
+        b.classList.add(i === p.answer ? 'right' : i === pick ? 'wrong' : 'dim');
+        b.querySelector('.g-who').innerHTML = Object.entries(p.picks || {}).filter(([, x]) => x === i).map(([v]) => tagFor(v)).join('');
+      });
+      if (gained) good(`Right! +${gained}`); else if (pick != null) bad(`Nope. It's ${esc(p.result || '')}.`);
+    }
     if (k === 'sketchy') {
       if (gained && p.lead === nodeId) good(`Your drawing scored +${gained}`);
       else if (gained) good(`You got it +${gained}`);
@@ -513,7 +600,7 @@ const Play = (() => {
       h += `<button class="p-game pop" style="--i:${i}" data-pview="${k}"><div data-cast="${g.cast}" data-pose="${g.pose}" class="p-game-cast"></div>
         <div class="p-game-text">${logo(k)}<div class="muted small">${esc(g.about)}</div>${g.min > 2 ? `<div class="p-min">${g.min}+ people</div>` : ''}</div></button>`;
     });
-    box.innerHTML = h + '</div><p class="muted small">Trivia questions from the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, CC BY-SA 4.0. Crimes Against Productivity cards from <a href="https://cardsagainsthumanity.com" target="_blank" rel="noopener">Cards Against Humanity</a>, CC BY-NC-SA 4.0.</p>';
+    box.innerHTML = h + '</div><p class="muted small">Trivia questions from the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, CC BY-SA 4.0. Crimes Against Productivity cards from <a href="https://cardsagainsthumanity.com" target="_blank" rel="noopener">Cards Against Humanity</a>, CC BY-NC-SA 4.0. Map from <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a>. Flags from <a href="https://github.com/lipis/flag-icons" target="_blank" rel="noopener">flag-icons</a> (MIT).</p>';
     casts(box);
   }
 
@@ -538,6 +625,8 @@ const Play = (() => {
     if (k === 'bingeo' && typeof isIdle === 'function' && isIdle(state)) h += '<p class="muted small" style="text-align:center">Nothing\'s playing yet: Bingeo is for marking what happens while you watch.</p>';
     if (k === 'cards') h += '<p class="muted small">Cards from <a href="https://cardsagainsthumanity.com" target="_blank" rel="noopener">Cards Against Humanity</a>, CC BY-NC-SA 4.0. Not connected with Cards Against Humanity LLC.</p>';
     if (k === 'fib') h += '<p class="muted small">Questions from the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, CC BY-SA 4.0.</p>';
+    if (k === 'pin') h += '<p class="muted small">Map from <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain).</p>';
+    if (k === 'flags') h += '<p class="muted small">Flags from <a href="https://github.com/lipis/flag-icons" target="_blank" rel="noopener">flag-icons</a> (MIT).</p>';
     box.innerHTML = h;
     const line = box.querySelector('.td-lineup');
     [['BLUE', 'WAVE'], ['GREEN', g.pose], ['RED', 'CHEER'], ['YELLOW', 'SMUG']].forEach(([c, ps]) => line.appendChild(Cast.make(c, ps)));
@@ -609,6 +698,9 @@ const Play = (() => {
       return;
     }
     if (t.id === 'p-end') { cmd({ action: 'END' }); return; }
+    if (t.id === 'p-zin' && globe) { globe.zoom(1.6); return; }
+    if (t.id === 'p-zout' && globe) { globe.zoom(1 / 1.6); return; }
+    if (t.id === 'p-lock' && mine.pin && !acted()) { cmd({ action: 'DONE', at: mine.pin }); mine.locked = true; buzz([20, 40, 20]); update(el()); return; }
     if (t.id === 'p-join') { cmd({ action: 'JOIN' }); buzz(25); return; }
     if (t.id === 'p-pass') { cmd({ action: 'PASS' }); return; }
     if (d.ppick != null && running()) {

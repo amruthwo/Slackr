@@ -8,7 +8,7 @@ import kotlin.random.Random
 // ------------------------------------------------------------------ party games (SPEC §15, phase 7)
 //
 // The other games, next to Trivial Dispute: Blamr, Wouldja Rathr, Fibberish, Sketchy, Spyfail, Crimes Against
-// Productivity and Bingeo. As with trivia the host runs the game and everyone plays on their own screen, on one
+// Productivity, Bingeo, and the two geography games, Pinpointless and Red Flags. As with trivia the host runs the game and everyone plays on their own screen, on one
 // countdown in mesh time. They share one message ([PlayState]) with a field or two that only some games use. What only
 // one person may see (a hand of cards, the spy's role, the word to draw) goes to them alone in a [PlaySecret]; Sketchy's
 // drawing goes to everyone as [Ink], a stroke at a time.
@@ -21,15 +21,19 @@ object PlayKind {
     const val SPYFAIL = "spyfail"
     const val CARDS = "cards"
     const val BINGEO = "bingeo"
-    val ALL = listOf(BLAMR, RATHR, FIB, SKETCHY, SPYFAIL, CARDS, BINGEO)
+    /** Pinpointless: find a city on a globe with no borders or labels. */
+    const val PIN = "pin"
+    /** Red Flags: whose flag is it? */
+    const val FLAGS = "flags"
+    val ALL = listOf(BLAMR, RATHR, FIB, SKETCHY, SPYFAIL, CARDS, BINGEO, PIN, FLAGS)
 
     fun title(kind: String) = when (kind) {
         BLAMR -> "Blamr"; RATHR -> "Wouldja Rathr"; FIB -> "Fibberish"; SKETCHY -> "Sketchy"; SPYFAIL -> "Spyfail"
-        CARDS -> "Crimes Against Productivity"; BINGEO -> "Bingeo"; else -> "a game"
+        CARDS -> "Crimes Against Productivity"; BINGEO -> "Bingeo"; PIN -> "Pinpointless"; FLAGS -> "Red Flags"; else -> "a game"
     }
 
     /** The fewest people each one needs. */
-    fun minPlayers(kind: String) = when (kind) { CARDS, SPYFAIL -> 3; BINGEO -> 1; else -> 2 }
+    fun minPlayers(kind: String) = when (kind) { CARDS, SPYFAIL -> 3; BINGEO, PIN, FLAGS -> 1; else -> 2 }
 
     /** Whether it has a spicy deck (for adults), next to the clean one. Sketchy's is its hard words. */
     fun hasSpicy(kind: String) = kind == BLAMR || kind == RATHR || kind == CARDS || kind == SKETCHY
@@ -74,6 +78,8 @@ object PlayAction {
     const val MARK = "MARK"
     /** Spyfail: call a vote. */
     const val ACCUSE = "ACCUSE"
+    /** Pinpointless, [PlayCmd.at]: where your pin is now (you can still move it). DONE with [PlayCmd.at]: locked in. */
+    const val PLACE = "PLACE"
     /** Play in this game (in the join window, or any time after: you're dealt in). */
     const val JOIN = "JOIN"
     /** No thanks: keep watching. */
@@ -146,6 +152,10 @@ data class PlayState(
     val players: List<String> = emptyList(),
     /** Said no thanks (in the join window; they can still join later). */
     val passed: List<String> = emptyList(),
+    /** Pinpointless, REVEAL: where the city is (latitude, longitude), everyone's pin, and how far off it was in km. */
+    val spot: List<Double> = emptyList(),
+    val pins: Map<String, List<Double>> = emptyMap(),
+    val km: Map<String, Int> = emptyMap(),
 ) : Msg {
     val running get() = gameId.isNotEmpty() && phase != PlayPhase.OVER
 }
@@ -165,6 +175,8 @@ data class PlayCmd(
     val pick: Int? = null,
     val text: String? = null,
     val texts: List<String>? = null,
+    /** Pinpointless: a pin, latitude and longitude in degrees. */
+    val at: List<Double>? = null,
 ) : Msg
 
 /** Host → one person: what only they may see. */
@@ -237,6 +249,10 @@ data class InkBoard(val gameId: String = "", val round: Int = 0, val strokes: Li
 @Serializable data class Prompts(val clean: List<String> = emptyList(), val spicy: List<String> = emptyList())
 @Serializable data class Choices(val clean: List<List<String>> = emptyList(), val spicy: List<List<String>> = emptyList())
 @Serializable data class Place(val place: String, val roles: List<String>)
+/** Pinpointless: a city to find. */
+data class City(val city: String, val country: String, val lat: Double, val lon: Double)
+/** Red Flags: a country, its region, and the flags that look most like its own (tools/geo/build_geo.py). */
+@Serializable data class Flag(val code: String, val name: String, val region: String = "", val alike: List<String> = emptyList())
 
 /** What the games are played with. The card text is CC BY-NC-SA 4.0 (play/LICENSE-cards.txt); the rest is ours. */
 class PlayDecks(
@@ -249,6 +265,8 @@ class PlayDecks(
     val words: List<String> = emptyList(),
     val hardWords: List<String> = emptyList(),
     val trivia: () -> List<TriviaQuestion> = { emptyList() },
+    val cities: List<City> = emptyList(),
+    val flags: List<Flag> = emptyList(),
 ) {
     companion object {
         private inline fun <reified T> load(name: String, empty: T): T =
@@ -257,7 +275,12 @@ class PlayDecks(
         val bundled: PlayDecks by lazy {
             PlayDecks(load("blamr.json", Prompts()), load("rathr.json", Choices()), load("cards.json", CardDecks()),
                 load("bingeo.json", emptyList()), load("spyfail.json", emptyList()), load("sketchy.json", emptyList()),
-                hardWords = load("sketchy-hard.json", emptyList()), trivia = { TriviaBank.questions })
+                hardWords = load("sketchy-hard.json", emptyList()), trivia = { TriviaBank.questions },
+                cities = load<List<kotlinx.serialization.json.JsonArray>>("cities.json", emptyList()).map { a ->
+                    fun at(i: Int) = (a[i] as kotlinx.serialization.json.JsonPrimitive).content
+                    City(at(0), at(1), at(2).toDouble(), at(3).toDouble())
+                },
+                flags = load("flags.json", emptyList()))
         }
     }
 }
@@ -312,6 +335,8 @@ class PlayRunner(
             PlayKind.SKETCHY -> Sketchy(this, d, drawMs = (seconds ?: 80).coerceIn(30, 180) * 1000L, hard = spicy)
             PlayKind.SPYFAIL -> Spyfail(this, d, talkMs = (seconds ?: 300).coerceIn(60, 900) * 1000L)
             PlayKind.CARDS -> Cards(this, d, spicy)
+            PlayKind.PIN -> Pinpointless(this, d)
+            PlayKind.FLAGS -> RedFlags(this, d)
             else -> Bingeo(this, d)
         }
         val people = everyone()
@@ -1269,5 +1294,199 @@ internal class Bingeo(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
             add((0..4).map { it * 6 }); add((0..4).map { (it + 1) * 4 })
         }
         fun bestLine(m: Set<Int>) = LINES.maxOf { line -> line.count { it in m } }
+    }
+}
+
+// ------------------------------------------------------------------ Pinpointless: find the city on a bare globe
+
+internal class Pinpointless(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
+    override val defaultRounds = 5
+    // One city per country in a game, so it isn't three American cities in a row.
+    private val cities = ArrayDeque(d.cities.shuffled(r.random).distinctBy { it.country })
+    private var city: City? = null
+    /** Where each pin is now (moved as often as you like), and who's locked in. */
+    private val pins = LinkedHashMap<String, List<Double>>()
+    private val locked = LinkedHashSet<String>()
+    private val bestKm = HashMap<String, Int>()
+    private val worstKm = HashMap<String, Int>()
+
+    override fun begin() = ask(1)
+
+    private fun ask(round: Int) {
+        val c = cities.removeFirstOrNull() ?: return finish()
+        city = c
+        pins.clear(); locked.clear()
+        set(phase(PlayPhase.PICK, PLACE_MS, s.copy(round = round, prompt = c.city, hint = c.country, spot = emptyList(), pins = emptyMap(),
+            km = emptyMap(), picks = emptyMap(), gained = emptyMap(), result = "",
+            quip = if (round == 1) pick("Find it on the globe. No borders, no labels, no excuses.", "Drop a pin. Closer is better. Obviously.",
+                "Spin the globe, tap the spot. Geography teachers are watching.") else "")))
+    }
+
+    override fun act(id: String, name: String, c: PlayCmd) {
+        if ((c.action != PlayAction.PLACE && c.action != PlayAction.DONE) || s.phase != PlayPhase.PICK || id in locked) return
+        val at = c.at ?: return
+        if (at.size != 2 || at.any { it.isNaN() } || at[0] !in -90.0..90.0 || at[1] !in -540.0..540.0) return
+        joinIn(id, name)
+        pins[id] = listOf(at[0], ((at[1] + 540) % 360) - 180)
+        if (c.action == PlayAction.DONE) {
+            locked += id
+            bump(id, "locks"); bump(id, "lockMs", (s.phaseMs - (s.deadlineMeshNs - now()) / 1_000_000).toInt().coerceAtLeast(0))
+            set(s.copy(acted = locked.toList()))
+            if (allDone(locked)) reveal()
+        }
+    }
+
+    private fun reveal() {
+        val c = city ?: return
+        val km = pins.mapValues { (_, p) -> distanceKm(p[0], p[1], c.lat, c.lon).toInt() }
+        val gained = km.mapValues { (_, k) -> points(k) }
+        km.forEach { (id, k) ->
+            bestKm.merge(id, k, ::minOf); worstKm.merge(id, k, ::maxOf)
+            if (k <= BULLSEYE_KM) bump(id, "bullseye")
+        }
+        here().filter { it in players && it !in pins }.forEach { bump(it, "nopin") }
+        val closest = km.minByOrNull { it.value }
+        val place = "${c.city}, ${c.country}"
+        val quip = when {
+            closest == null -> pick("No pins at all. $place remains undiscovered.", "Nobody even guessed. $place is offended.")
+            closest.value <= BULLSEYE_KM -> pick("Bullseye! ${name(closest.key)} was ${km(closest.value)} from $place.",
+                "${name(closest.key)} practically lives there: ${km(closest.value)} off.")
+            km.values.all { it > 3000 } -> pick("Nobody came within 3,000 km of $place. Bold strategy.", "Everyone missed $place by a continent or so.")
+            km.size > 1 -> pick("${name(closest.key)} came closest: ${km(closest.value)} from $place.",
+                "Closest was ${name(closest.key)}, ${km(closest.value)} off.")
+            else -> "${km(closest.value)} from $place."
+        }
+        set(phase(PlayPhase.REVEAL, REVEAL_MS, s.copy(spot = listOf(c.lat, c.lon), pins = pins.toMap(), km = km, gained = gained,
+            scores = addScores(gained), result = place, quip = quip)))
+    }
+
+    override fun timeUp() = when (s.phase) {
+        PlayPhase.PICK -> reveal() // wherever the pins are counts
+        else -> if (s.round < s.rounds) ask(s.round + 1) else finish()
+    }
+
+    override fun awards(winners: List<String>) = Prizes(winners).run {
+        winners.forEach { give(it, "Cartographer", "${s.scores[it]} points.", "TROPHY", gold = true) }
+        players.filter { it in bestKm }.minByOrNull { bestKm.getValue(it) }?.let { give(it, "Bullseye", "Best guess: ${km(bestKm.getValue(it))} off.", "POINT") }
+        players.filter { stat(it, "locks") >= 2 }.minByOrNull { stat(it, "lockMs") / stat(it, "locks") }?.let {
+            give(it, "Quick draw", "Locked in after %.1f s on average.".format(stat(it, "lockMs") / stat(it, "locks") / 1000.0), "WAVE")
+        }
+        players.filter { (worstKm[it] ?: 0) >= 5000 }.maxByOrNull { worstKm.getValue(it) }?.let {
+            give(it, "Scenic route", "Missed by ${km(worstKm.getValue(it))} once. Took the long way.", "SHRUG")
+        }
+        most("nopin")?.let { give(it, "Lost", "No pin ${stat(it, "nopin")} times. Still looking.", "THINK") }
+        rest()
+    }
+
+    companion object {
+        const val PLACE_MS = 20_000L
+        const val REVEAL_MS = 8_000L
+        const val BULLSEYE_KM = 50
+
+        /** 100 within 25 km, falling away with distance: about 50 at 1,000 km, 14 at 3,000, nothing past 10,000. */
+        fun points(km: Int): Int = if (km <= 25) 100 else (100 * kotlin.math.exp(-(km - 25) / 1500.0)).toInt()
+
+        /** Great-circle distance, on a round Earth. */
+        fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val p1 = Math.toRadians(lat1); val p2 = Math.toRadians(lat2)
+            val dp = p2 - p1; val dl = Math.toRadians(lon2 - lon1)
+            val h = kotlin.math.sin(dp / 2).let { it * it } + kotlin.math.cos(p1) * kotlin.math.cos(p2) * kotlin.math.sin(dl / 2).let { it * it }
+            return 2 * 6371.0 * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
+        }
+
+        fun km(k: Int) = String.format(java.util.Locale.US, "%,d km", k)
+    }
+}
+
+// ------------------------------------------------------------------ Red Flags: whose flag is it?
+
+internal class RedFlags(r: PlayRunner, d: PlayDecks) : PlayEngine(r) {
+    override val defaultRounds = 10
+    private val flags = d.flags
+    private val byCode = flags.associateBy { it.code }
+    private val deck = ArrayDeque(flags.shuffled(r.random))
+    private var flag: Flag? = null
+    private val answers = LinkedHashMap<String, Int>()
+    private val times = HashMap<String, Int>()
+    private val earned = HashMap<String, Int>()
+    private var truth = -1
+
+    override fun begin() = ask(1)
+
+    /** Three wrong answers that make you think: flags that look like it, and one from the same part of the world. */
+    internal fun wrong(f: Flag): List<Flag> {
+        val out = LinkedHashSet<Flag>()
+        val alike = f.alike.mapNotNull { byCode[it] }
+        out += alike.take(5).shuffled(random).take(2)
+        flags.filter { it.region == f.region && it != f && it !in out }.randomOrNull(random)?.let { out += it }
+        for (x in alike + flags.shuffled(random)) { if (out.size >= 3) break; if (x != f) out += x }
+        return out.take(3)
+    }
+
+    private fun ask(round: Int) {
+        val f = deck.removeFirstOrNull() ?: return finish()
+        flag = f
+        answers.clear(); times.clear(); earned.clear()
+        val options = (wrong(f) + f).shuffled(random)
+        truth = options.indexOf(f)
+        set(phase(PlayPhase.PICK, PICK_MS, s.copy(round = round, prompt = f.code, options = options.map { it.name }, answer = -1, picks = emptyMap(),
+            counts = emptyMap(), gained = emptyMap(), result = "",
+            quip = if (round == 1) pick("Whose flag is it? Ten seconds. Quick answers score more.", "Name that flag. No pressure. (Ten seconds of pressure.)",
+                "Red Flags: spot them early.") else "")))
+    }
+
+    override fun act(id: String, name: String, c: PlayCmd) {
+        if (c.action != PlayAction.PICK || s.phase != PlayPhase.PICK || id in answers) return
+        val i = c.pick ?: return
+        if (i !in s.options.indices) return
+        joinIn(id, name)
+        val ms = (s.phaseMs - (s.deadlineMeshNs - now()) / 1_000_000).toInt().coerceIn(0, s.phaseMs.toInt())
+        answers[id] = i; times[id] = ms
+        if (i == truth) {
+            earned[id] = 50 + (50 * (1 - ms.toDouble() / s.phaseMs)).toInt().coerceIn(0, 50)
+            bump(id, "right"); bump(id, "rightMs", ms)
+        } else bump(id, "wrong")
+        set(s.copy(acted = s.acted + id))
+        if (allDone(answers.keys)) reveal()
+    }
+
+    private fun reveal() {
+        val f = flag ?: return
+        val counts = answers.values.groupingBy { "$it" }.eachCount()
+        here().filter { it in players && it !in answers }.forEach { bump(it, "skipped") }
+        val right = answers.filterValues { it == truth }.keys
+        val fastest = right.minByOrNull { times[it] ?: Int.MAX_VALUE }
+        val fooled = answers.values.filter { it != truth }.groupingBy { it }.eachCount().maxByOrNull { it.value }
+        val quip = when {
+            answers.isEmpty() -> pick("Nobody? That's ${f.name}. It'll get over it.", "No answers. ${f.name} waves sadly.")
+            right.isEmpty() -> pick("Nobody got ${f.name}. Its embassy has been informed.", "It was ${f.name}. Not one of you. Not one.")
+            right.size == answers.size && answers.size > 1 -> pick("Everyone knew ${f.name}. Show-offs.", "A clean sweep for ${f.name}.")
+            fooled != null && fooled.value >= 2 -> "${fooled.value} of you went for ${s.options[fooled.key]}. It was ${f.name}."
+            fastest != null && (times[fastest] ?: Int.MAX_VALUE) < 2_500 -> "%s knew it in %.1f s.".format(name(fastest), (times[fastest] ?: 0) / 1000.0)
+            else -> pick("It was ${f.name}.", "${f.name}, of course. Of course.")
+        }
+        set(phase(PlayPhase.REVEAL, REVEAL_MS, s.copy(answer = truth, picks = answers.toMap(), counts = counts, gained = earned.toMap(),
+            scores = addScores(earned), result = f.name, quip = quip)))
+    }
+
+    override fun timeUp() = when (s.phase) {
+        PlayPhase.PICK -> reveal()
+        else -> if (s.round < s.rounds) ask(s.round + 1) else finish()
+    }
+
+    override fun awards(winners: List<String>) = Prizes(winners).run {
+        winners.forEach { give(it, "Vexillologist", "${s.scores[it]} points. Knows a flag when they see one.", "TROPHY", gold = true) }
+        players.filter { stat(it, "right") >= 2 }.minByOrNull { stat(it, "rightMs") / stat(it, "right") }?.let {
+            give(it, "Quick draw", "Right in %.1f s on average.".format(stat(it, "rightMs") / stat(it, "right") / 1000.0), "WAVE")
+        }
+        most("right")?.let { give(it, "Well travelled", "${stat(it, "right")} flags right.", "POINT") }
+        most("wrong", min = 2)?.let { give(it, "Red flag", "${stat(it, "wrong")} wrong. They all look the same, honestly.", "FACEPALM") }
+        most("skipped", min = 2)?.let { give(it, "Neutral", "Didn't answer ${stat(it, "skipped")} times. Very Swiss.", "SHRUG") }
+        rest()
+    }
+
+    companion object {
+        const val PICK_MS = 10_000L
+        const val REVEAL_MS = 4_000L
     }
 }

@@ -53,7 +53,7 @@ try:
     b.goto(url); time.sleep(1.5)
     b.js("document.querySelector('#pf-save').click()"); time.sleep(1.5)
     b.js("showTab('games')"); time.sleep(0.6)
-    ok(b.js("document.querySelectorAll('.p-game').length") == 8, "the Games tab lists eight games")
+    ok(b.js("document.querySelectorAll('.p-game').length") == 10, "the Games tab lists ten games")
     b.screenshot(shot + "-list.png")
     me = b.js("nodeId")
     ids = lambda: b.js("roster.map(r => [r.profile.nodeId, r.profile.name])")
@@ -264,7 +264,7 @@ try:
     time.sleep(1.5)
     b.screenshot(shot + "-bingeo-over.png")
     b.js("document.querySelector('[data-pview=list]').click()"); time.sleep(0.3)
-    ok(b.js("document.querySelectorAll('.p-game').length") == 8, "back to the list")
+    ok(b.js("document.querySelectorAll('.p-game').length") == 10, "back to the list")
 finally:
     b.close()
 print(f"failures: {fails}")

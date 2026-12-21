@@ -55,6 +55,87 @@ class PlayTest {
         assertTrue(d.cards.clean.white.size > 300 && d.cards.clean.black.size > 50)
         assertTrue(d.cards.spicy.black.all { it.pick in 1..2 && (it.text.count { c -> c == '_' } in setOf(0, it.pick)) })
         assertTrue(d.bingeo.size >= 24 && d.places.size >= 30 && d.words.size > 200)
+        assertTrue(d.cities.size > 200 && d.cities.all { it.lat in -90.0..90.0 && it.lon in -180.0..180.0 && it.city.isNotBlank() })
+        assertTrue(d.flags.size >= 195 && d.flags.all { f -> f.alike.size >= 3 && f.code !in f.alike })
+        val codes = d.flags.map { it.code }.toSet()
+        assertTrue(d.flags.all { codes.containsAll(it.alike) })
+    }
+
+    @Test fun pinpointless() {
+        val r = runner()
+        assertTrue(r.start("a", "Ana", PlayKind.PIN, 3, null, null))
+        var s = r.state
+        assertEquals(PlayPhase.PICK, s.phase)
+        assertEquals(20_000, s.phaseMs)
+        val city = PlayDecks.bundled.cities.first { it.city == s.prompt && it.country == s.hint }
+        assertTrue(s.spot.isEmpty() && s.pins.isEmpty(), "nobody sees the answer, or the pins, yet")
+        // Ana moves her pin and locks in on the spot; Ben's pin is far off; Cam places one but never locks in.
+        r.play("a", PlayCmd(PlayAction.PLACE, at = listOf(0.0, 0.0)))
+        r.play("a", PlayCmd(PlayAction.DONE, at = listOf(city.lat, city.lon)))
+        r.play("a", PlayCmd(PlayAction.PLACE, at = listOf(10.0, 10.0))) // locked: no moving it
+        r.play("b", PlayCmd(PlayAction.DONE, at = listOf(-city.lat, city.lon + 180)))
+        r.play("c", PlayCmd(PlayAction.PLACE, at = listOf(city.lat + 1, city.lon)))
+        r.play("c", PlayCmd(PlayAction.PLACE, at = listOf(Double.NaN, 0.0))) // nonsense: ignored
+        assertEquals(listOf("a", "b"), r.state.acted)
+        assertEquals(PlayPhase.PICK, r.state.phase, "Cam hasn't locked in")
+        r.after(20_000)
+        s = r.state
+        assertEquals(PlayPhase.REVEAL, s.phase)
+        assertEquals(listOf(city.lat, city.lon), s.spot)
+        assertEquals(0, s.km["a"]); assertEquals(100, s.gained["a"])
+        assertTrue((s.km["b"] ?: 0) > 19_000, "the far side of the world"); assertEquals(0, s.gained["b"])
+        assertTrue(s.km["c"] in 100..120, "a degree of latitude is 111 km: ${s.km["c"]}")
+        assertTrue((s.gained["c"] ?: 0) in 90..99, "${s.gained["c"]}")
+        assertTrue("Bullseye" in s.quip || "Ana" in s.quip, s.quip)
+        r.after(8_000)
+        assertEquals(2, r.state.round)
+        assertTrue(r.state.prompt != city.city && r.state.pins.isEmpty())
+        r.after(20_000); r.after(8_000); r.after(20_000); r.after(8_000)
+        s = r.state
+        assertEquals(PlayPhase.OVER, s.phase)
+        assertEquals(listOf("a"), s.winners)
+        assertEquals("Cartographer", s.awards.first().title)
+        assertEquals(100, Pinpointless.points(10)); assertEquals(0, Pinpointless.points(20_000))
+        assertTrue(Pinpointless.points(1000) in 45..55)
+        assertTrue(Pinpointless.distanceKm(51.51, -0.13, 48.86, 2.35).toInt() in 340..346, "London to Paris")
+    }
+
+    @Test fun redFlags() {
+        val r = runner()
+        assertTrue(r.start("a", "Ana", PlayKind.FLAGS, 2, null, null))
+        var s = r.state
+        assertEquals(PlayPhase.PICK, s.phase)
+        assertEquals(10_000, s.phaseMs)
+        val flag = PlayDecks.bundled.flags.first { it.code == s.prompt }
+        assertEquals(4, s.options.size); assertEquals(4, s.options.toSet().size)
+        assertTrue(flag.name in s.options)
+        assertEquals(-1, s.answer, "the answer comes with the reveal")
+        val right = s.options.indexOf(flag.name)
+        now += 1_000_000_000L // a second to think
+        r.play("a", PlayCmd(PlayAction.PICK, pick = right))
+        r.play("b", PlayCmd(PlayAction.PICK, pick = (right + 1) % 4))
+        r.play("c", PlayCmd(PlayAction.PICK, pick = right))
+        s = r.state
+        assertEquals(PlayPhase.REVEAL, s.phase, "everyone answered")
+        assertEquals(right, s.answer)
+        assertEquals(flag.name, s.result)
+        assertEquals(95, s.gained["a"], "quick answers score more")
+        assertNull(s.gained["b"])
+        r.after(4_000)
+        assertEquals(2, r.state.round)
+        assertTrue(r.state.prompt != flag.code)
+        r.after(10_000); r.after(4_000)
+        assertEquals(PlayPhase.OVER, r.state.phase)
+        assertEquals(setOf("a", "c"), r.state.winners.toSet())
+        // The wrong answers look like it, or come from nearby.
+        val e = RedFlags(r, PlayDecks.bundled)
+        val chad = PlayDecks.bundled.flags.first { it.code == "td" }
+        repeat(20) {
+            val w = e.wrong(chad)
+            assertEquals(3, w.toSet().size)
+            assertTrue(chad !in w)
+            assertTrue(w.count { it.code in chad.alike.take(5) } >= 2, w.toString())
+        }
     }
 
     @Test fun blamr() {
@@ -364,7 +445,8 @@ class PlayTest {
 
     @Test fun wireRoundTrip() {
         val msgs = listOf<Msg>(PlayState(gameId = "g", kind = PlayKind.CARDS, phase = PlayPhase.JUDGE, options = listOf("a\nb"), feed = listOf(FeedLine("x", "hi"))),
-            PlayCmd(PlayAction.PLAY, texts = listOf("x")), PlaySecret("g", hand = listOf("x")), Ink("g", 1, 2, pts = listOf(1, 2)))
+            PlayCmd(PlayAction.PLAY, texts = listOf("x")), PlayCmd(PlayAction.DONE, at = listOf(1.5, -2.0)),
+            PlayState(gameId = "g", kind = PlayKind.PIN, spot = listOf(1.0, 2.0), pins = mapOf("a" to listOf(3.0, 4.0)), km = mapOf("a" to 5)), PlaySecret("g", hand = listOf("x")), Ink("g", 1, 2, pts = listOf(1, 2)))
         msgs.forEach { assertEquals(it, Wire.decode(Wire.encode(it))) }
     }
 }

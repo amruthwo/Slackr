@@ -63,7 +63,11 @@ class PartyService : Service() {
                     val who = "$n ${if (n == 1) "person" else "people"}"
                     "${m?.name ?: "Watch party"} · ${if (s.name == "CONNECTED") who else s.name.lowercase().replaceFirstChar { it.uppercase() }}" to playing
                 }
-            }.distinctUntilChanged().collectLatest { (text, playing) -> nm.notify(ID, build(text, playing)) }
+            }.distinctUntilChanged().combine(MediaControls.changed) { a, _ -> a }.collectLatest { (text, playing) ->
+                nm.notify(ID, build(text, playing))
+                // The cover art arrives a moment after the track (the session loads it): post again to show it.
+                if (playing) { kotlinx.coroutines.delay(2_500); nm.notify(ID, build(text, playing)) }
+            }
         }
         scope.launch {
             combine(LocalAudio.muted, LocalAudio.quiet) { a, b -> a || b != null }.distinctUntilChanged().collect { MediaControls.refreshButtons() }

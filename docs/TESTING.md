@@ -399,3 +399,29 @@ On devices
   in the Library; after ending the party, it's gone (Settings, Storage doesn't grow).
 - [ ] Up next with videos and music: All, Videos and Music chips on Android and in a browser; the drag handles hide
   while filtered.
+
+## v0.1.9: Pinpointless, Red Flags, the media notification
+
+Automated
+- `PlayTest.pinpointless`: a city per round, pins moved until locked in, the reveal early once everyone's locked in
+  (or at 20 s, counting unlocked pins), distances and points (100 on the spot, nothing from the far side), awards.
+- `PlayTest.redFlags`: four different countries with the right one among them, the answer only at the reveal, points
+  for speed, and wrong answers drawn from look-alikes and neighbours. `decksLoad`: 297 cities and 197 flags.
+- `tools/webtest/geo_test.py`: both games in the browser against the demo host (a drag spins the globe and isn't a
+  pin, a tap is; Lock in; everyone's distance at the reveal; the flag loads; the right answer stands out).
+- `Screenshots.pinpointless`, `Screenshots.redFlags`: the Android reveal screens.
+
+On devices
+- [ ] Games tab: the list of ten; Pinpointless offers 3, 5 or 9 cities and Red Flags 5, 10 or 15 flags.
+- [ ] Pinpointless on the S24: dragging spins the globe smoothly (and doesn't scroll the page), pinch zooms, + and −
+      work, a tap drops a pin and a second tap moves it; Lock in; the reveal turns to the city with lines from each pin.
+- [ ] Pinpointless on the iPhone (web): the same, with one-finger drag and pinch.
+- [ ] Everything fits without scrolling on a phone in portrait, with the video above.
+- [ ] Red Flags: the flag shows at once on both; the four answers in two rows; 10 seconds; the reveal shows who picked
+      what.
+- [ ] Play either one alone (they need only one person).
+
+- [ ] Music in a party, then skip to the next track (and the one after): the notification shade and lock screen show
+      each new title, artist and cover art, not the first track's.
+- [ ] Start a party in the debug build while the release app hosts one: a message that another party is running, no
+      crash.

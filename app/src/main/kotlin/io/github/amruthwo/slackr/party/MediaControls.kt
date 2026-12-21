@@ -28,6 +28,18 @@ import io.github.amruthwo.slackr.player.SyncedPlayer
 object MediaControls {
     var session: MediaSession? = null; private set
     private var forPlayer: SyncedPlayer? = null
+
+    /**
+     * Counts changes to what's playing (a new track, its tags or art). The shade and lock screen only read the
+     * session's title, artist and art when the notification is posted again, so PartyService posts it again on each
+     * change (it used to show the first track all party long).
+     */
+    val changed: kotlinx.coroutines.flow.StateFlow<Int> get() = _changed
+    private val _changed = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val watcher = object : Player.Listener {
+        override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) { _changed.value++ }
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) { _changed.value++ }
+    }
     private val leave = SessionCommand("leave", Bundle.EMPTY)
     private val mute = SessionCommand("mute", Bundle.EMPTY)
 
@@ -58,6 +70,7 @@ object MediaControls {
         release()
         forPlayer = p
         if (p == null) return
+        p.exo.addListener(watcher)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(context, PartyRemote(p))
             .setId("party")
@@ -95,6 +108,7 @@ object MediaControls {
     }
 
     fun release() {
+        forPlayer?.exo?.removeListener(watcher)
         session?.release()
         session = null
         forPlayer = null

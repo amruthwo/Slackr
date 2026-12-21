@@ -310,6 +310,22 @@ class Screenshots {
             io.github.amruthwo.slackr.core.PlaySecret("p", 3, card = card, marked = listOf(3, 7, 12, 18))))
     }
 
+    @Test fun pinpointless() = shot("28-pinpointless") {
+        GlobeLand.load(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.PIN, io.github.amruthwo.slackr.core.PlayPhase.REVEAL, round = 2, rounds = 5, ms = 8_000).copy(
+            prompt = "Marrakesh", hint = "Morocco", spot = listOf(31.63, -8.01), result = "Marrakesh, Morocco",
+            pins = mapOf("me" to listOf(33.6, -7.6), "host" to listOf(36.8, 3.1), "a2" to listOf(40.4, -3.7)),
+            km = mapOf("me" to 223, "host" to 1213, "a2" to 1007), gained = mapOf("me" to 87, "host" to 45, "a2" to 52),
+            quip = "Caffeinated Capybara came closest: 223 km from Marrakesh, Morocco.")))
+    }
+
+    @Test fun redFlags() = shot("29-red-flags") {
+        GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.FLAGS, io.github.amruthwo.slackr.core.PlayPhase.REVEAL, round = 3, rounds = 10, ms = 4_000).copy(
+            prompt = "td", options = listOf("Romania", "Chad", "Moldova", "Andorra"), answer = 1, result = "Chad",
+            picks = mapOf("me" to 1, "host" to 0, "a2" to 0), gained = mapOf("me" to 84),
+            quip = "2 of you went for Romania. It was Chad.")))
+    }
+
     private object PlayDecksForShots { val squares get() = io.github.amruthwo.slackr.core.PlayDecks.bundled.bingeo }
 
     @Test fun toolbar() = shot("19-toolbar") {
