@@ -200,6 +200,7 @@ you are, and reconnects when you come back to it.
 ```
 
 - `core`: plain Kotlin (protocol, identity, names, sync), unit-tested on the JVM.
+  A slower load test (fifty simulated phones over seven bridges) runs on its own: `./gradlew :core:loadTest`.
 - `app`: the Android app. Flavors: `full` (per-CPU APKs, link downloads) and `lite` (one APK, F-Droid friendly).
 - Release signing reads `keystore.properties` or `SLACKR_KEYSTORE_*` environment variables; without them,
   release builds use the shared debug key.
