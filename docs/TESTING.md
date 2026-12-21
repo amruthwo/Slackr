@@ -415,9 +415,9 @@ On devices
 - [ ] Games tab: the list of ten; Pinpointless offers 3, 5 or 9 cities and Red Flags 5, 10 or 15 flags.
 - [ ] Pinpointless on the S24: dragging spins the globe smoothly (and doesn't scroll the page), pinch zooms, + and −
       work, a tap drops a pin and a second tap moves it; Lock in; the reveal turns to the city with lines from each pin.
-- [ ] Pinpointless on the iPhone (web): the same, with one-finger drag and pinch.
-- [ ] Everything fits without scrolling on a phone in portrait, with the video above.
-- [ ] Red Flags: the flag shows at once on both; the four answers in two rows; 10 seconds; the reveal shows who picked
+- [x] Pinpointless on the iPhone (web): the same, with one-finger drag and pinch.
+- [x] Everything fits without scrolling on a phone in portrait, with the video above.
+- [x] Red Flags: the flag shows at once on both; the four answers in two rows; 10 seconds; the reveal shows who picked
       what.
 - [ ] Play either one alone (they need only one person).
 
@@ -432,14 +432,14 @@ On devices
 - [x] In a party, swipe back: out of a Library folder, album or podcast first; then to the tab you were on before
       (Games → Library → Chat, say); from a game's start screen or results, back to the list of games; only with
       nowhere left does it leave the app (the party keeps playing). Full screen: Back still leaves full screen first.
-- [ ] In a browser (iPhone Safari especially), Back or swipe back does the same: to the games list from a game's
+- [x] In a browser (iPhone Safari especially), Back or swipe back does the same: to the games list from a game's
       start screen, then the tab before, from People back to where you were; only then does it leave the page. Opening
       the party again from the same tab still joins (the address keeps the party key).
 - [x] The seek bar's position marker is a round dot (bigger while you drag it); seeking still works, and a guest
       without control sees it greyed.
 - [x] Bottom sheets (Share, profile, DMs, moderation, the party's sheets) open fully and swipe away as before.
 - [x] Chat: long-press a message → Copy text pastes it elsewhere; a very long message still stops at the limit.
-- [ ] Cancel a download mid-way: it stops (no yt-dlp left running, the notification goes away). (on the release build)
+- [x] Cancel a download mid-way: it stops (no yt-dlp left running, the notification goes away). (on the release build)
 
 Automated
 - [x] `:core:test` (the fifty-phone load test now runs as `:core:loadTest`, in its own CI step that can't fail the
