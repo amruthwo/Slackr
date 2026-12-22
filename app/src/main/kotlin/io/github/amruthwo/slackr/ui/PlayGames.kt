@@ -123,7 +123,7 @@ private val INFO: Map<String, GameInfo> = linkedMapOf(
         listOf(Triple("1 round", 1, null), Triple("2 rounds", 2, null), Triple("3 rounds", 3, null))),
     PlayKind.SKETCHY to GameInfo("Sketch", "y", BrandColors.Blue, BrandColors.Green, BrandColors.Blue, Pose.WAVE, 2,
         "Take turns drawing a word while everyone else guesses. Quicker guesses score more.",
-        listOf(Triple("Quick", 1, 60), Triple("Standard", 1, 80), Triple("Long", 2, 80)), listOf("Easy", "Hard")) { "${it.first} · ${it.second}× each" },
+        listOf(Triple("Quick", 1, 60), Triple("Standard", 2, 80), Triple("Long", 3, 80)), listOf("Easy", "Hard")) { "${it.first} · ${it.second}× each" },
     PlayKind.SPYFAIL to GameInfo("Spy", "fail", BrandColors.Red, BrandColors.Blue, BrandColors.Red, Pose.SMUG, 3,
         "Everyone knows the place except the spy. Ask each other questions, out loud or in chat, and catch the spy before they work it out.",
         listOf(Triple("Quick", 3, 180), Triple("Standard", 4, 300), Triple("Long", 6, 420))) { "${it.first} · ${it.second}× ${(it.third ?: 0) / 60} min" },

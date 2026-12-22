@@ -660,9 +660,9 @@ body.outside .stage-msg { background: radial-gradient(circle at 50% 35%, #12394a
 .p-city { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
 .p-city b { font-size: 22px; }
 .p-city span { color: var(--muted); font-weight: 600; }
-.p-globe-wrap { position: relative; width: 300px; margin: 0 auto 6px; aspect-ratio: 1; }
-.p-globe { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
-.p-zoom { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 6px; }
+.p-globe-wrap { position: relative; width: 300px; height: 300px; margin: 0 auto 6px; }
+.p-globe { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; border-radius: 16px; }
+.p-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
 .p-zoom .icon-pill { font-size: 20px; font-weight: 700; line-height: 1; background: var(--surface-hi); }
 .p-howto { text-align: center; margin: 0 0 4px; }
 .p-dists { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }

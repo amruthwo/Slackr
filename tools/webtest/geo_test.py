@@ -27,9 +27,12 @@ def wait(b, expr, s=12):
 
 b = Browser(9397, 390, 844, scale=2)
 try:
-    b.goto(url); time.sleep(1.5)
-    b.js("document.querySelector('#pf-save') && document.querySelector('#pf-save').click()"); time.sleep(1.5)
-    b.js("showTab('games')"); time.sleep(0.6)
+    b.goto(url)
+    wait(b, "!!document.querySelector('#pf-save')", 30)  # a busy computer takes a while
+    b.js("document.querySelector('#pf-save') && document.querySelector('#pf-save').click()"); time.sleep(0.5)
+    wait(b, "(showTab('games'), document.querySelectorAll('.p-game').length > 0)", 30)
+    wait(b, "(document.querySelector('[data-pview=pin]') || { click() {} }).click(), !!document.querySelector('[data-plen]')", 30)  # connected: its start screen has the lengths
+    b.js("document.querySelector('[data-pview=list]').click()"); time.sleep(0.4)
     ok(b.js("document.querySelectorAll('.p-game').length") == 10, "ten games on the list")
     me = b.js("nodeId")
 
@@ -44,7 +47,8 @@ try:
     ok(wait(b, "Play.state().phase === 'PICK' && !!document.querySelector('#p-globe')"), "a city to find, and the globe")
     ok(b.js("Play.state().rounds") == 3, "three cities")
     ok(b.js("Play.state().phaseMs") == 20000, "20 seconds")
-    time.sleep(1.2)  # the land loads
+    ok(wait(b, "Globe.earth().base", 10), "the earth's picture is here and drawn")
+    ok(b.js("(() => { const g = document.querySelector('#p-globe').getBoundingClientRect(), e = document.querySelector('#p-lock').getBoundingClientRect(); return g.width >= g.height && e.bottom <= innerHeight; })()"), "the globe's panel fits, with Lock in below it")
     ok(b.js("document.querySelector('#p-lock').disabled"), "nothing to lock in before a pin")
     # Spin it a little with a drag, then tap the middle.
     b.js("""(() => { const c = document.querySelector('#p-globe'), r = c.getBoundingClientRect();
@@ -57,7 +61,9 @@ try:
       ev('pointerdown'); ev('pointerup'); })()""")
     ok(wait(b, "!document.querySelector('#p-lock').disabled", 3), "a tap drops a pin")
     b.screenshot(shot + "-pin-pick.png")
-    st = b.js("Play.state()")
+    b.js("Globe.view.lat = 36; Globe.view.lon = -5; document.querySelector('#p-globe').dispatchEvent(new WheelEvent('wheel', { deltaY: -800, cancelable: true }))")
+    ok(wait(b, "Globe.earth().sharp.length > 0", 8), "close up, the sharper pictures come")
+    b.screenshot(shot + "-pin-close.png")
     as_("okapi", action="DONE", at=[0, 0])
     as_("host", action="DONE", at=[48.86, 2.35])
     b.js("document.querySelector('#p-lock').click()")

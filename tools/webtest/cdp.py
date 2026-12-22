@@ -56,7 +56,8 @@ class Browser:
     def __init__(self, port, width, height, mobile=False, scale=1):
         self.dir = tempfile.mkdtemp(prefix="cdp-")
         self.proc = subprocess.Popen(
-            ["chromium-browser", "--headless=new", "--no-sandbox", "--disable-gpu", f"--remote-debugging-port={port}",
+            ["chromium-browser", "--headless=new", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+             f"--remote-debugging-port={port}",
              f"--user-data-dir={self.dir}", "--autoplay-policy=no-user-gesture-required", "--mute-audio",
              f"--window-size={width},{height}", "about:blank"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -311,12 +311,21 @@ class Screenshots {
     }
 
     @Test fun pinpointless() = shot("28-pinpointless") {
-        GlobeLand.load(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        Earth.loadNow(androidx.test.core.app.ApplicationProvider.getApplicationContext())
         GamesTab(playParty(ps(io.github.amruthwo.slackr.core.PlayKind.PIN, io.github.amruthwo.slackr.core.PlayPhase.REVEAL, round = 2, rounds = 5, ms = 8_000).copy(
             prompt = "Marrakesh", hint = "Morocco", spot = listOf(31.63, -8.01), result = "Marrakesh, Morocco",
             pins = mapOf("me" to listOf(33.6, -7.6), "host" to listOf(36.8, 3.1), "a2" to listOf(40.4, -3.7)),
             km = mapOf("me" to 223, "host" to 1213, "a2" to 1007), gained = mapOf("me" to 87, "host" to 45, "a2" to 52),
             quip = "Caffeinated Capybara came closest: 223 km from Marrakesh, Morocco.")))
+    }
+
+    /** Zoomed right in on the sharper pictures, across the join between two of them: the pin should be on Gibraltar. */
+    @Test fun pinpointlessClose() = shot("28-pinpointless-close") {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        Earth.loadNow(context)
+        kotlinx.coroutines.runBlocking { Earth.sharpen(context, setOf(1, 2)) }
+        val gibraltar = GeoPin(36.14, -5.35, androidx.compose.ui.graphics.Color.Red)
+        Globe(gibraltar, emptyList(), null, null, fly = gibraltar, flyZoom = 10f, still = true, modifier = Modifier.fillMaxSize())
     }
 
     @Test fun redFlags() = shot("29-red-flags") {

@@ -85,6 +85,7 @@ tasks.register<JavaExec>("demoHost") {
     args(
         root.dir("build/demo-media").asFile.path,
         root.dir("app/src/main/assets/web").asFile.path,
+        root.dir("app/src/full/assets/web").asFile.path,
         root.dir("app/build/generated/webBrand/web").asFile.path,
     )
     workingDir = root.asFile

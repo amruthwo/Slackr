@@ -444,3 +444,19 @@ On devices
 Automated
 - [x] `:core:test` (the fifty-phone load test now runs as `:core:loadTest`, in its own CI step that can't fail the
       build), screenshot tests, browser tests: nav_test.py (new), play_test.py, geo_test.py.
+
+## v0.2.1: the earth from space in Pinpointless; Sketchy's lengths
+
+Automated
+- `tools/webtest/geo_test.py`: the earth's picture loads and is drawn (WebGL), the panel fits above Lock in, and the
+  sharper pictures come when you zoom in.
+- `Screenshots.pinpointless`, `Screenshots.pinpointlessClose`: the Android globe, whole and close up, with a pin on
+  Gibraltar to show that the picture and the coordinates agree.
+
+On devices
+- [x] The earth looks right in Pinpointless on the S24 and in a web browser.
+- [ ] Pinpointless on the S24: spinning and pinching are smooth with the picture; zoomed in, the globe fills its panel
+      and sharpens a moment after you stop.
+- [ ] The same on the iPhone (web), and the picture is there by the time the first city comes up.
+- [ ] With a video playing above, a whole 9-city game: the video doesn't stutter and nothing runs out of memory.
+- [x] Sketchy: Quick is 1 turn each, Standard 2 and Long 3, in the app and in a browser.

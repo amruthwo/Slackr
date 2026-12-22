@@ -133,7 +133,7 @@ can join later from Games. The games fit under the video without scrolling where
   the best. An office-safe deck, or an unfiltered one for adults.
 - **Bingeo**: movie bingo while you watch, on a card of things that happen in films (and in the room). Five in a row
   wins. The video keeps its full size.
-- **Pinpointless**: a city and its country; find it on a globe with no borders and no labels. Spin it, zoom in, drop a
+- **Pinpointless**: a city and its country; find it on the earth as it looks from space, with no borders and no labels. Spin it, zoom in, drop a
   pin and lock it in within 20 seconds. The closer, the more points (100 within 25 km, about half at 1,000 km), and the
   reveal draws a line from everyone's pin to the real place. 3, 5 or 9 cities.
 - **Red Flags**: a flag and four countries, 10 seconds to pick. The wrong answers are flags that look like it (Chad and
@@ -225,7 +225,9 @@ Productivity are from [Cards Against Humanity](https://cardsagainsthumanity.com)
 connected with Cards Against Humanity LLC. The games' display font is
 [Lilita One](https://fonts.google.com/specimen/Lilita+One) by Juan Montoreano, under the SIL Open Font License
 ([app/src/main/assets/web/fonts/LilitaOne-OFL.txt](app/src/main/assets/web/fonts/LilitaOne-OFL.txt)). Pinpointless's
-globe is drawn from [Natural Earth](https://www.naturalearthdata.com) (public domain). Red Flags' flags are from
+globe is [Blue Marble: Next Generation](https://visibleearth.nasa.gov/images/73751) by NASA Earth Observatory,
+with the sea lightened; the plain globe that stands in while it loads is from
+[Natural Earth](https://www.naturalearthdata.com) (public domain). Red Flags' flags are from
 [flag-icons](https://github.com/lipis/flag-icons) by Panayiotis Lipiridis, under the MIT License
-([app/src/main/assets/web/flags/LICENSE.txt](app/src/main/assets/web/flags/LICENSE.txt)). Both are rebuilt with
+([app/src/main/assets/web/flags/LICENSE.txt](app/src/main/assets/web/flags/LICENSE.txt)). All three are rebuilt with
 `tools/geo/build_geo.py`.

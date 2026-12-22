@@ -140,7 +140,7 @@ internal class NodeHttp(
             val html = src.open(0).use { it.readBytes() }.toString(Charsets.UTF_8).replace("{{V}}", v)
             return HttpResponse.Body(Source.bytes(html.toByteArray(), type))
         }
-        val cache = if (name.startsWith("icons/") || name.startsWith("fonts/")) CachePolicy.LONG else CachePolicy.NEVER
+        val cache = if (name.startsWith("icons/") || name.startsWith("fonts/") || name.startsWith("earth/")) CachePolicy.LONG else CachePolicy.NEVER
         return HttpResponse.Body(Source(src.length, type, cache, open = src.open))
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -42,6 +44,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,18 +63,25 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.amruthwo.slackr.core.PlayAction
 import io.github.amruthwo.slackr.core.PlayCmd
 import io.github.amruthwo.slackr.core.PlayPhase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
@@ -89,8 +99,8 @@ import kotlin.math.sqrt
 // ------------------------------------------------------------------ the geography games (core Play.kt)
 //
 // Pinpointless (find the city on a globe with no borders or labels) and Red Flags (whose flag?), the same as play.js
-// and globe.js in the browser. The land (web/globe.json) and the flags (web/flags) come from the web client's assets, so
-// there's one copy of each.
+// and globe.js in the browser. The earth's picture (web/earth, drawn by EarthGlobe.kt), the drawn land that stands in for it
+// (web/globe.json) and the flags (web/flags) come from the web client's assets, so there's one copy of each.
 
 private const val RAD = PI / 180
 
@@ -130,6 +140,28 @@ private object GlobeView {
     var zoom by mutableFloatStateOf(1f)
 }
 
+/** What's at [x], [y] (in globe radii from the middle, y up), as latitude and longitude; null off the globe. */
+private fun under(x: Double, y: Double): Pair<Double, Double>? {
+    if (x * x + y * y > 1) return null
+    val sl = sin(GlobeView.lat * RAD); val cl = cos(GlobeView.lat * RAD)
+    val z = sqrt(1 - x * x - y * y)
+    return asin(z * sl + y * cl) / RAD to wrapLon(GlobeView.lon + atan2(x, z * cl - y * sl) / RAD)
+}
+
+private fun globeRadius(w: Float, h: Float) = min(w, h) / 2f * 0.94f * GlobeView.zoom
+
+/** The 90-degree patches of the earth's picture in view on a [w] by [h] canvas, if it's close enough to want the sharp ones. */
+private fun sharpInView(w: Float, h: Float): Set<Int> {
+    val r = globeRadius(w, h)
+    if (r * RAD < Earth.BASE_PER_DEGREE * 1.7) return emptySet()
+    val seen = mutableSetOf<Int>()
+    for (j in -4..4) for (i in -4..4) {
+        val (lat, lon) = under(i * w / 8.0 / r, j * h / 8.0 / r) ?: continue
+        seen += ((lon + 180) / 90).toInt().coerceIn(0, 3) + if (lat < 0) 4 else 0
+    }
+    return seen
+}
+
 private fun wrapLon(lon: Double) = ((lon + 540) % 360) - 180
 private val Sea = listOf(Color(0xFF7FD8F6), Color(0xFF1E86BD))
 private val Land = Color(0xFF5CC98A)
@@ -156,14 +188,22 @@ internal fun Globe(pin: GeoPin?, pins: List<GeoPin>, spot: GeoPin?, onTap: ((Dou
             GlobeView.zoom = z0 + (flyZoom - z0) * f
         }
     }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(Unit) { Earth.load(context) }
+    DisposableEffect(Unit) { Earth.shown(); onDispose { Earth.hidden() } }
+    LaunchedEffect(Unit) {
+        // Once it's held still for a moment, the parts in view get their sharper pictures.
+        snapshotFlow { if (Earth.ready) sharpInView(size.width.toFloat(), size.height.toFloat()) else emptySet() }
+            .collectLatest { if (it.isNotEmpty()) { delay(150); Earth.sharpen(context, it) } }
+    }
     val path = remember { Path() }
-    Box(modifier.aspectRatio(1f)) {
-        Canvas(Modifier.fillMaxSize()
+    Box(modifier.clip(RoundedCornerShape(16.dp))) {
+        Canvas(Modifier.fillMaxSize().onSizeChanged { size = it }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     GlobeView.zoom = (GlobeView.zoom * zoom).coerceIn(1f, 14f)
                     // A drag across the globe's radius turns it about a radian.
-                    val perDegree = min(size.width, size.height) / 2f * 0.94f * GlobeView.zoom * RAD
+                    val perDegree = globeRadius(size.width.toFloat(), size.height.toFloat()) * RAD
                     GlobeView.lon = wrapLon(GlobeView.lon - pan.x / perDegree)
                     GlobeView.lat = (GlobeView.lat + pan.y / perDegree).coerceIn(-85.0, 85.0)
                 }
@@ -171,19 +211,13 @@ internal fun Globe(pin: GeoPin?, pins: List<GeoPin>, spot: GeoPin?, onTap: ((Dou
             .pointerInput(Unit) {
                 detectTapGestures { o ->
                     val t = tap ?: return@detectTapGestures
-                    val r = min(size.width, size.height) / 2f * 0.94f * GlobeView.zoom
-                    val x = (o.x - size.width / 2f) / r; val y = -(o.y - size.height / 2f) / r
-                    if (x * x + y * y > 1) return@detectTapGestures
-                    val sl = sin(GlobeView.lat * RAD); val cl = cos(GlobeView.lat * RAD)
-                    val z = sqrt(1.0 - x * x - y * y)
-                    val lat = asin(z * sl + y * cl) / RAD
-                    val lon = GlobeView.lon + atan2(x.toDouble(), z * cl - y * sl) / RAD
-                    t(lat, wrapLon(lon))
+                    val r = globeRadius(size.width.toFloat(), size.height.toFloat())
+                    under((o.x - size.width / 2.0) / r, -(o.y - size.height / 2.0) / r)?.let { (lat, lon) -> t(lat, lon) }
                 }
             }) {
             drawGlobe(land, path, pin, pins, spot)
         }
-        Column(Modifier.align(Alignment.BottomEnd), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("+" to 1.6f, "−" to 1 / 1.6f).forEach { (label, f) ->
                 Surface(onClick = { GlobeView.zoom = (GlobeView.zoom * f).coerceIn(1f, 14f) }, shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp, modifier = Modifier.size(40.dp)) {
@@ -197,8 +231,7 @@ internal fun Globe(pin: GeoPin?, pins: List<GeoPin>, spot: GeoPin?, onTap: ((Dou
 private fun DrawScope.drawGlobe(land: List<FloatArray>, path: Path, pin: GeoPin?, pins: List<GeoPin>, spot: GeoPin?) {
     val w = size.width; val h = size.height
     val c = Offset(w / 2, h / 2)
-    val window = min(w, h) / 2
-    val r = window * 0.94f * GlobeView.zoom
+    val r = globeRadius(w, h)
     val k = density
     val sl = sin(GlobeView.lat * RAD).toFloat(); val cl = cos(GlobeView.lat * RAD).toFloat()
     val so = sin(GlobeView.lon * RAD).toFloat(); val co = cos(GlobeView.lon * RAD).toFloat()
@@ -208,25 +241,28 @@ private fun DrawScope.drawGlobe(land: List<FloatArray>, path: Path, pin: GeoPin?
     fun xyz(p: GeoPin): FloatArray { val a = p.lat * RAD; val b = p.lon * RAD; val cc = cos(a); return floatArrayOf((cc * cos(b)).toFloat(), (cc * sin(b)).toFloat(), sin(a).toFloat()) }
     fun at(p: GeoPin): Offset? { val v = xyz(p); project(v[0], v[1], v[2]); return if (out[2] > 0) Offset(c.x + out[0] * r, c.y - out[1] * r) else null }
 
-    // Zoomed in, the globe is bigger than the canvas: seen through a round window.
-    clipPath(Path().apply { addOval(Rect(c, window)) }) {
+    // Zoomed in, the globe is bigger than the canvas, and fills it to the corners.
+    clipRect {
         drawCircle(Brush.radialGradient(Sea, center = Offset(c.x - r * 0.35f, c.y - r * 0.4f), radius = r * 1.1f), r, c)
         clipPath(Path().apply { addOval(Rect(c, r)) }) {
-            path.reset()
-            for (ring in land) {
-                val n = ring.size / 3
-                var seen = false
-                for (i in 0 until n) { project(ring[i * 3], ring[i * 3 + 1], ring[i * 3 + 2]); if (out[2] > 0) { seen = true; break } }
-                if (!seen) continue
-                for (i in 0 until n) {
-                    project(ring[i * 3], ring[i * 3 + 1], ring[i * 3 + 2])
-                    var x = out[0]; var y = out[1]
-                    if (out[2] < 0) { val l = hypot(x, y).takeIf { it > 0 } ?: 1f; x /= l; y /= l } // round the back: out to the rim
-                    if (i == 0) path.moveTo(c.x + x * r, c.y - y * r) else path.lineTo(c.x + x * r, c.y - y * r)
+            if (Earth.ready) drawIntoCanvas { Earth.draw(it.nativeCanvas, w, h, c.x, c.y, r, sl, cl, so, co) }
+            else {
+                path.reset()
+                for (ring in land) {
+                    val n = ring.size / 3
+                    var seen = false
+                    for (i in 0 until n) { project(ring[i * 3], ring[i * 3 + 1], ring[i * 3 + 2]); if (out[2] > 0) { seen = true; break } }
+                    if (!seen) continue
+                    for (i in 0 until n) {
+                        project(ring[i * 3], ring[i * 3 + 1], ring[i * 3 + 2])
+                        var x = out[0]; var y = out[1]
+                        if (out[2] < 0) { val l = hypot(x, y).takeIf { it > 0 } ?: 1f; x /= l; y /= l } // round the back: out to the rim
+                        if (i == 0) path.moveTo(c.x + x * r, c.y - y * r) else path.lineTo(c.x + x * r, c.y - y * r)
+                    }
+                    path.close()
                 }
-                path.close()
+                drawPath(path, Land)
             }
-            drawPath(path, Land)
             // Shade towards the rim, so it reads as a ball.
             drawCircle(Brush.radialGradient(0f to Color.White.copy(alpha = 0.10f), 0.7f to Color.Transparent, 1f to Color(0x59001428),
                 center = Offset(c.x - r * 0.3f, c.y - r * 0.35f), radius = r * 1.3f), r, c)
@@ -279,7 +315,7 @@ private fun DrawScope.drawGlobe(land: List<FloatArray>, path: Path, pin: GeoPin?
             drawPath(star, BrandColors.Yellow)
             drawPath(star, Color(0xFF1D1C1D), style = Stroke(2.5f * k, join = StrokeJoin.Round))
         }
-        drawCircle(Color(0x59002846), min(r, window - k), c, style = Stroke(1.5f * k))
+        drawCircle(Color(0x59002846), r, c, style = Stroke(1.5f * k))
     }
 }
 
@@ -303,7 +339,9 @@ internal fun Pinpointless(c: PlayCtx) {
     // As big as fits under the header, card and button, so nothing needs scrolling.
     val side = minOf(520.dp, (c.height - if (c.reveal) 330.dp else 290.dp).coerceAtLeast(200.dp))
     val spot = p.spot.takeIf { it.size == 2 }?.let { GeoPin(it[0], it[1], BrandColors.Yellow) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // Wider than it's tall where there's room, for the globe to grow into when you zoom.
+        val tall = minOf(side, maxWidth)
         Globe(pin = if (c.reveal) null else mine?.let { GeoPin(it[0], it[1], c.colorOf(c.me)) },
             pins = if (c.reveal) p.pins.map { (id, at) -> GeoPin(at[0], at[1], c.colorOf(id)) } else emptyList(),
             spot = if (c.reveal) spot else null,
@@ -311,7 +349,7 @@ internal fun Pinpointless(c: PlayCtx) {
                 if (!c.acted()) { mine = listOf(lat, lon); c.buzz.tap(); c.cmd(PlayCmd(PlayAction.PLACE, at = listOf(lat, lon))) }
             },
             fly = if (c.reveal) spot else null, flyZoom = 1.4f, still = c.still,
-            modifier = Modifier.widthIn(max = side).fillMaxWidth())
+            modifier = Modifier.size(minOf(tall * 1.6f, maxWidth), tall))
     }
     LaunchedEffect(Unit) { if (!c.reveal) GlobeView.zoom = 1f }
     if (c.reveal) {

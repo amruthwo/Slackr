@@ -29,7 +29,7 @@ const Play = (() => {
       lengths: [['1 round', 1], ['2 rounds', 2], ['3 rounds', 3]] },
     sketchy: { title: ['Sketch', 'y'], c: ['#36c5f0', '#2eb67d'], pose: 'WAVE', cast: 'BLUE', min: 2,
       about: 'Take turns drawing a word while everyone else guesses. Quicker guesses score more.',
-      lengths: [['Quick', 1, 60], ['Standard', 1, 80], ['Long', 2, 80]], spicy: ['Easy', 'Hard'], lengthLabel: (l) => `${l[0]} · ${l[1]}× each` },
+      lengths: [['Quick', 1, 60], ['Standard', 2, 80], ['Long', 3, 80]], spicy: ['Easy', 'Hard'], lengthLabel: (l) => `${l[0]} · ${l[1]}× each` },
     spyfail: { title: ['Spy', 'fail'], c: ['#e01e5a', '#36c5f0'], pose: 'SMUG', cast: 'RED', min: 3,
       about: 'Everyone knows the place except the spy. Ask each other questions, out loud or in chat, and catch the spy before they work it out.',
       lengths: [['Quick', 3, 180], ['Standard', 4, 300], ['Long', 6, 420]], lengthLabel: (l) => `${l[0]} · ${l[1]}× ${l[2] / 60} min` },
@@ -137,6 +137,7 @@ const Play = (() => {
 
   function full(box) {
     if (!running()) { view === 'list' ? list(box) : lobby(box, view); return; }
+    if (p.kind === 'pin') Globe.load(); // the earth's picture starts coming while people join
     if (joinView()) { box.innerHTML = header() + joinHtml(); update(box); wave(); return; }
     const k = p.kind;
     let h = header();
@@ -414,7 +415,7 @@ const Play = (() => {
     pinMarks();
   }
   /**
-   * As big as fits: the globe (or the flag) takes whatever height the rest of the screen leaves, so nothing needs
+   * As big as fits: the flag takes whatever height the rest of the screen leaves, so nothing needs
    * scrolling. [aspect] is width over height.
    */
   function fitTo(sel, aspect, min, max) {
@@ -423,7 +424,13 @@ const Play = (() => {
     const room = (box.clientHeight - box.scrollHeight - 8) * aspect;
     x.style.width = `${Math.max(min, Math.min(box.clientWidth - 24, max, room))}px`;
   }
-  const fitGlobe = () => fitTo('.p-globe-wrap', 1, 200, 520);
+  /** The globe's panel: as tall as fits, and up to 1.6 times as wide, for the globe to grow into when you zoom. */
+  function fitGlobe() {
+    const box = el(), x = box.querySelector('.p-globe-wrap'); if (!x) return;
+    x.style.height = '0px';
+    const wide = box.clientWidth - 24, h = Math.max(200, Math.min(wide, 520, box.clientHeight - box.scrollHeight - 8));
+    x.style.height = `${h}px`; x.style.width = `${Math.min(wide, h * 1.6)}px`;
+  }
   window.addEventListener('resize', () => { if (running() && p.kind === 'pin') fitGlobe(); if (running() && p.kind === 'flags') fitTo('.p-flag', 4 / 3, 150, 340); });
   function pinMarks() {
     if (!globe) return;

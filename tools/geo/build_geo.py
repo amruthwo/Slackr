@@ -5,18 +5,59 @@
   globe:  app/src/main/assets/web/globe.json, the land for Pinpointless's globe, from Natural Earth's
           ne_50m_land.geojson (public domain, naturalearthdata.com). Simplified, cut into 30-degree pieces (so no
           piece reaches round to the far side of the globe, which keeps drawing it simple), and delta-encoded.
+  earth:  app/src/main/assets/web/earth/earth.webp (4096x2048, all of it) and app/src/full/assets/web/earth/0-7.webp
+          (2048x2048 each, a 90-degree patch, west to east and then the south: twice as sharp, for zooming in), from
+          NASA Earth Observatory's Blue Marble Next Generation with topography and bathymetry (July 2004,
+          world.topo.bathy.200407.3x21600x10800.jpg, visibleearth.nasa.gov/images/73751). The sea is lightened so it
+          stands apart from the land.
   flags:  app/src/main/assets/web/flags/<code>.webp, from flag-icons' 4x3 SVGs (MIT, github.com/lipis/flag-icons),
           drawn with Inkscape; and core/src/main/resources/play/flags.json, each country's name, region and the
           flags that look most like it (for Red Flags' wrong answers).
 
 Usage: python3 tools/geo/build_geo.py globe ne_50m_land.geojson
+       python3 tools/geo/build_geo.py earth world.topo.bathy.200407.3x21600x10800.jpg
        python3 tools/geo/build_geo.py flags path/to/flag-icons-package
-Needs shapely (globe), and Inkscape, cwebp, Pillow and numpy (flags)."""
+Needs shapely (globe), Pillow and numpy (earth), and Inkscape, cwebp, Pillow and numpy (flags)."""
 import json, os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, 'app/src/main/assets/web')
 PLAY = os.path.join(ROOT, 'core/src/main/resources/play')
+
+# ------------------------------------------------------------------ the earth from space
+
+
+def earth(src):
+    import numpy as np
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    im = Image.open(src)
+    im.draft('RGB', (10800, 5400))  # half size, straight from the JPEG: plenty, and much quicker
+    im = im.convert('RGB').resize((8192, 4096), Image.LANCZOS)
+    a = np.asarray(im).copy()
+    for y in range(0, 4096, 256):
+        c = a[y:y + 256].astype(np.float32)
+        r, b = c[..., 0], c[..., 2]
+        # Water is bluer than it is red, and not bright (that's ice and snow in shadow).
+        w = np.clip((b - r - 3) / 13, 0, 1) * np.clip((130 - r) / 40, 0, 1)
+        w = (w * w * (3 - 2 * w))[..., None]
+        land = 255 * (c / 255) ** 0.72
+        sea = c * 1.05 + np.array([14, 52, 82], np.float32)
+        a[y:y + 256] = np.clip(land * (1 - w) + sea * w, 0, 255).astype(np.uint8)
+    im = Image.fromarray(a)
+    small, big = os.path.join(WEB, 'earth'), os.path.join(ROOT, 'app/src/full/assets/web/earth')
+    os.makedirs(small, exist_ok=True)
+    os.makedirs(big, exist_ok=True)
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = [(im.resize((4096, 2048), Image.LANCZOS), os.path.join(small, 'earth.webp'), 82)]
+    for n in range(8):
+        x, y = n % 4 * 2048, n // 4 * 2048
+        jobs.append((im.crop((x, y, x + 2048, y + 2048)), os.path.join(big, f'{n}.webp'), 84))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda j: j[0].save(j[1], quality=j[2], method=5), jobs))
+    for _, path, _ in jobs:
+        print(path, os.path.getsize(path), 'bytes')
+
 
 # ------------------------------------------------------------------ the globe
 
@@ -141,4 +182,4 @@ def flags(pkg):
 
 
 if __name__ == '__main__':
-    {'globe': globe, 'flags': flags}[sys.argv[1]](sys.argv[2])
+    {'globe': globe, 'earth': earth, 'flags': flags}[sys.argv[1]](sys.argv[2])
